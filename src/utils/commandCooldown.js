@@ -19,6 +19,15 @@ export function getCommandCooldownStatus(number) {
   return { active: remainingMs > 0, remainingMs };
 }
 
+export function getCommandCooldownMetrics() {
+  const now = Date.now();
+  let active = 0;
+  for (const state of states.values()) {
+    if (state.until > now) active += 1;
+  }
+  return { active, tracked: states.size, windowMs: cooldownMs() };
+}
+
 export function checkCommandCooldown(number) {
   const key = String(number || "");
   if (!key) return { ok: true, wait: 0, notify: false };

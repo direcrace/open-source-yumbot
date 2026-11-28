@@ -24,6 +24,7 @@ import { isPrivileged, isRankedAtLeast } from "../utils/access.js";
 import { getRegistrationStatus } from "../utils/registration.js";
 import { isBotBanned } from "../utils/globalBan.js";
 import { systemLog } from "../utils/logGroup.js";
+import { recordMetric } from "../enterprise/metrics.js";
 
 function quotedMessageId(message) {
   const ctx = message?.message?.contextInfo || {};
@@ -77,20 +78,37 @@ function hasContent(result) {
   return typeof content === "string" && !!content.trim() && content !== "(no response)";
 }
 
+function aiErrorMetric(error) {
+  return error?.response?.status === 413 || error?.status === 413 ||
+    /413/.test(String(error?.message || ""))
+    ? "ai_error_413"
+    : null;
+}
+
 async function callAI(messages) {
+  recordMetric("ai_calls", 1);
   let lmError = null;
   try {
     const result = await callLMStudio(messages);
-    if (hasContent(result)) return result;
+    if (hasContent(result)) {
+      recordMetric("ai_calls_ok", 1);
+      return result;
+    }
+    recordMetric("ai_error_lmstudio", 1);
     lmError = new Error("LM Studio returned no content");
   } catch (error) {
+    recordMetric(aiErrorMetric(error) || "ai_error_lmstudio", 1);
     lmError = error;
   }
   try {
     const result = await callGroq(messages);
-    if (hasContent(result)) return result;
+    if (hasContent(result)) {
+      recordMetric("ai_calls_ok", 1);
+      return result;
+    }
     throw new Error("Groq returned no content");
   } catch (error) {
+    recordMetric(aiErrorMetric(error) || "ai_error_groq", 1);
     throw new Error(
       `AI unavailable (LM Studio: ${lmError?.message || "no content"}; Groq: ${error.message})`
     );
@@ -116,6 +134,7 @@ command(
         const sent = await reply(conn, message, reply_text + note);
         await rememberAiMessage(sent?.key?.id || sent?.id);
       } catch (err) {
+        recordMetric("ai_chat_error", 1);
         await replyFail(conn, message, await tr(`AI error: ${err?.message || "LM Studio not running?"}`, `KI-Fehler: ${err?.message || "LM Studio läuft nicht?"}`));
       }
     }, { timeoutMs: 120_000 });
@@ -239,6 +258,7 @@ export async function handleChatbotReply({ message, conn }) {
     );
     await rememberAiMessage(sent?.key?.id || sent?.id);
   } catch (err) {
+    recordMetric("ai_chatbot_error", 1);
     await systemLog("error", `AI reply failed: ${err?.message || "unknown error"}`);
     try {
       await replyFail(conn, message, await tr("AI error while continuing the conversation.", "KI-Fehler beim Fortsetzen der Unterhaltung."));

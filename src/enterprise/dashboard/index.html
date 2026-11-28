@@ -23,6 +23,10 @@
       <span class="nav-label" aria-hidden="true">Inspect</span>
       <button class="nav" data-nav="logs" aria-controls="sec-logs">Logs</button>
       <button class="nav" data-nav="audit" aria-controls="sec-audit">Audit</button>
+      <button class="nav" data-nav="health" aria-controls="sec-health">Health</button>
+      <button class="nav" data-nav="storage" aria-controls="sec-storage">Storage</button>
+      <button class="nav" data-nav="consent" aria-controls="sec-consent">Consent</button>
+      <button class="nav" data-nav="inbox" aria-controls="sec-inbox">Inbox</button>
       <span class="nav-label" aria-hidden="true">Control</span>
       <button class="nav" data-nav="terminal" aria-controls="sec-terminal">Terminal</button>
       <button class="nav" data-nav="settings" aria-controls="sec-settings">Settings</button>
@@ -118,6 +122,7 @@
           <span class="section-kicker">Stream</span>
         </header>
         <div class="toolbar">
+          <select id="lgLevel" aria-label="log level"><option value="">all levels</option></select>
           <input id="lgFilter" class="w-180" placeholder="filter…"/>
           <button id="btnPause">❚❚ pause</button>
           <button id="btnClear">clear</button>
@@ -138,6 +143,54 @@
           <span class="mut" id="auStat" aria-live="polite"></span>
         </div>
         <div id="auBody"></div>
+      </section>
+
+      <section id="sec-health" class="sec">
+        <header class="section-head">
+          <div><h1>Response &amp; AI health</h1><p>Typing, cooldown and AI request counters — numbers only, no message text.</p></div>
+          <span class="section-kicker">Runtime</span>
+        </header>
+        <div class="toolbar">
+          <button class="mini" id="btnHealthRefresh">refresh</button>
+          <span id="hlStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="hlBody"></div>
+      </section>
+
+      <section id="sec-storage" class="sec">
+        <header class="section-head">
+          <div><h1>Storage &amp; backups</h1><p>BotKV sync, media cache and backup age on this instance.</p></div>
+          <span class="section-kicker">Disk</span>
+        </header>
+        <div class="toolbar">
+          <button class="mini" id="btnStorageRefresh">refresh</button>
+          <span id="soStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="soBody"></div>
+      </section>
+
+      <section id="sec-consent" class="sec">
+        <header class="section-head">
+          <div><h1>Consent</h1><p>Accepted legal versions and open data requests — counts by default.</p></div>
+          <span class="section-kicker">Privacy</span>
+        </header>
+        <div class="toolbar">
+          <button class="mini" id="btnConsentRefresh">refresh</button>
+          <span id="coStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="coBody"></div>
+      </section>
+
+      <section id="sec-inbox" class="sec">
+        <header class="section-head">
+          <div><h1>Ops inbox</h1><p>Open approvals, tickets, votes and reports. Read-only — act in chat with the matching command.</p></div>
+          <span class="section-kicker">Queue</span>
+        </header>
+        <div class="toolbar">
+          <button class="mini" id="btnInboxRefresh">refresh</button>
+          <span id="inStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="inBody"></div>
       </section>
 
       <section id="sec-terminal" class="sec">

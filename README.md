@@ -180,14 +180,16 @@ Samples host/bot CPU, RAM, disk, RSS every 15 s. Warn (log-group 🟡, once, ded
 
 - **Terminal**: removed — no interactive TTY console. Maintenance runs through `clear.js` (`--prune`, `--reset-settings`, `--auth`, `--wipedb`, `--status`, `--platform`, `--restart`, `--shutdown`, `--push-kv`; `--dry-run` previews, `--local`/`--external` limit the target backend) or the owner chat commands. The dev command bus (`status`, `minis`, `flags`, `logs`, `sendtest`, `panic`, `reboot`, `shutdown`) is available via chat (`#dev`) and the web console.
 - **Chat**: `#dev` (overview), `#minilog <number> [lines]` (tail a Mini's console).
-- **Web**: `src/enterprise/dashboard/` SPA at `GET /ui`, JSON API (`GET /api/status`, `/api/dashboard`, `/api/stats`, `/api/bans`, `/api/help`) and SSE live log stream (`GET /api/events`), all driven by one `runDevAction(action, params)` action bus (40 actions).
+- **Web**: `src/enterprise/dashboard/` SPA at `GET /ui`, JSON API (`GET /api/status`, `/api/dashboard`, `/api/ops`, `/api/stats`, `/api/bans`, `/api/help`) and SSE live log stream (`GET /api/events`), all driven by one `runDevAction(action, params)` action bus (40 actions).
 - `consoleRing.js` intercepts `console.*` into a bounded ring (default 2000 lines, env `DEV_CONSOLE_LOG_MAX`).
 - New action-bus commands: `mode.set`, `flags.set`, `bans.list/add/remove`, `dev.term`, `config.set`, `roles.set`, `chats.list`, `send.chat`, `messages.recent`, `main.reconnect`, `pair.request`, `invite.create/list/revoke`, `git.update`, `relink`, `backup.now`, `syswatch.set`.
 
 ### 1.5 Web Dashboard v2 (`src/enterprise/dashboard/`)
 
-Replaces the old single-page HTML console with a real static dashboard (7 "sections"):
-- **Overview** (live cards + SVG sparklines, stats from `statsStore.js`), **Minis**, **Flags**, **Logs** (SSE), **Audit**, **Terminal** (in-browser, "arm danger" gate for panic/reboot/shutdown), **Settings** (mode, flags, global bans).
+Replaces the old single-page HTML console with a real static dashboard (11 sections):
+- **Overview** (live cards + SVG sparklines, stats from `statsStore.js`), **Minis**, **Flags**, **Logs** (SSE with level + text filter), **Audit**, **Health**, **Storage**, **Consent**, **Inbox**, **Terminal** (in-browser, "arm danger" gate for panic/reboot/shutdown), **Settings** (mode, flags, global bans).
+- **Health**: response-pacing and cooldown aggregates plus AI call/error counters (`ai_calls`, `ai_calls_ok`, `ai_error_413`, LM Studio/Groq errors, `#chat`/chatbot errors). Counters are in-memory since the last process start; no prompt or message text is stored.
+- **Storage / Consent / Inbox**: authenticated `GET /api/ops` (`src/enterprise/opsSnapshot.js`, 15 s cache, also reachable through `/api/proxy/<peer>/ops`). It reports BotKV backend/key counts, media cache size, last five backup files, legal hashes with registration/consent counts, and read-only queues for `#pr`/`#dm`, tickets (incl. SLA breaches) and ban votes. Identifiers are masked and no ticket body, reason, invite code or setup token is returned. All actions stay in chat; the panels never write BotKV.
 - **Fleet view** (`src/enterprise/fleet.js`): one dashboard shows N main instances (`FLEET_PEERS=name:port:TOKEN`), with `/api/fleet` and `/api/proxy/<name>/<api>/*` server-side proxy switching (peer token never sent to browser).
 - **Remote** pane: connection lifecycle, "send a message as the bot" composer (from `chatIndex.js`), temporal **message log** (`src/enterprise/messageLog.js`, RAM-only, env `MSGLOG_CAP` 250) with **media cache** (`src/enterprise/mediaCache.js`, `media/<session>/`, `MEDIA_MAX_MB` 25 / `MEDIA_TOTAL_MB` 256, served at `GET /media/<session>/<logId>`, creator-only).
 - **Stats**: `statsStore.js` — in-memory sparkline series + BotKV-persisted hourly aggregates (`stats_hourly`, 7-day retention). Env: `STATS_SAMPLE_MS`, `STATS_SERIES_MAX`, `STATS_HOURLY_RETENTION_HOURS`.

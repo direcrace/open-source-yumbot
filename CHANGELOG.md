@@ -51,6 +51,9 @@ This changelog documents **everything that is different in `onyx-core`** compare
 - Dashboard access docs now describe the panel proxy only (no cloudflared tunnel or second process) and match the current panel startup command.
 - Typing indicator now also appears for owner/sudo command answers: response pacing no longer skips privileged commands by default (`skipPrivileged: false`), so only the explicit skip list (`menu`, `help`, `ping`, `status`, `uptime`, `version`, `whoami`, `session`, `sessions`) stays silent. `#chat` and chatbot replies keep using the same single `composing`/`paused` flow via `withTyping`.
 - AI request size guard: history sent to LM Studio/Groq is capped at 2000 characters in both `#chat` and chatbot replies, keeping the newest fitting entries and leaving the full 20-message BotKV history untouched. The bundled system prompt is still sent in full; this avoids 413 payload errors from long conversations.
+- Dashboard operations expansion: four new read-only sections (Health, Storage, Consent, Inbox) plus a log-level filter. New authenticated `GET /api/ops` (15 s cache, fleet-proxyable) serves BotKV/media/backup health, legal hashes with consent counts and masked queue summaries; approvals, tickets and ban votes stay read-only. Response pacing, cooldown and AI call/error counters are now visible in Runtime health; no prompt or message text is exposed.
+- Log backfill now replays every `logs.tail` entry before raising the SSE dedupe watermark, so the level/text filter sees the full recent tail instead of only its newest line.
+- New `test/dashboardOps.test.mjs` guards the panel contracts, ops endpoint and masked payload. No new packages, assets or fonts; legal hashes are untouched.
 
 ---
 

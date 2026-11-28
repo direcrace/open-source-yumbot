@@ -25,6 +25,8 @@ async function mainBotSnapshot() {
     heapMb: Math.round(process.memoryUsage().heapUsed / 1048576),
     queue: null,
     metrics: null,
+    pacing: null,
+    cooldown: null,
     panic: null,
     systemWatch: null,
     host: null,
@@ -47,6 +49,14 @@ async function mainBotSnapshot() {
   try {
     const { getMetricsSnapshot } = await import("./metrics.js");
     out.metrics = getMetricsSnapshot();
+  } catch {  }
+  try {
+    const { getResponsePacingStatus } = await import("../utils/responsePacing.js");
+    out.pacing = getResponsePacingStatus();
+  } catch {  }
+  try {
+    const { getCommandCooldownMetrics } = await import("../utils/commandCooldown.js");
+    out.cooldown = getCommandCooldownMetrics();
   } catch {  }
   try {
     const { getCorePanicStatus } = await import("../system/corePanic.js");

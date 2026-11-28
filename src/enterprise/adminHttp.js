@@ -283,6 +283,11 @@ export function startAdminHttp() {
         return json(res, 200, await getDevSnapshot());
       }
 
+      if (path === "/api/ops") {
+        const { getOpsSnapshot } = await import("./opsSnapshot.js");
+        return json(res, 200, await getOpsSnapshot());
+      }
+
       if (path === "/api/dashboard") {
         const [status, stats, flags, bans, policies, lang, owners, creators] = await Promise.all([
           getDevSnapshot(),
@@ -417,7 +422,7 @@ export function startAdminHttp() {
             return json(res, 502, { error: "peer_unreachable", detail: e?.message });
           }
         }
-        const ALLOWED_PROXY = new Set(["dashboard", "stats", "bans", "help", "status", "fleet"]);
+        const ALLOWED_PROXY = new Set(["dashboard", "stats", "bans", "help", "status", "fleet", "ops"]);
         if (req.method !== "GET" || !ALLOWED_PROXY.has(sub)) {
           return json(res, 404, { error: "not_found" });
         }
@@ -598,6 +603,7 @@ export function startAdminHttp() {
             "GET /ui",
             "GET /api/status",
             "GET /api/dashboard",
+            "GET /api/ops",
             "GET /api/stats",
             "GET /api/bans",
             "POST /api/action",

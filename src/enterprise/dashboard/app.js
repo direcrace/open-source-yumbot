@@ -15,6 +15,18 @@ const fmtUp = (sec) => {
 };
 const fmtT = (ts) => (ts ? new Date(ts).toLocaleString() : "—");
 const fmtTime = (ts) => (ts ? new Date(ts).toLocaleTimeString() : "—");
+const fmtAge = (ts) => {
+  if (!ts) return "—";
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+};
+const fmtBytes = (n) => {
+  if (!Number.isFinite(n) || n <= 0) return "0 MB";
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
+};
 
 let D = null;
 let active = "overview";
@@ -24,6 +36,8 @@ let refreshing = false;
 
 let logsPaused = false;
 let logFilter = "";
+let logLevel = "";
+const logLevels = new Set();
 let logSince = 0;
 let streamOpen = false;
 let es = null;
@@ -34,6 +48,9 @@ let termIdx = -1;
 let dangerArmed = false;
 
 let ROLE = "creator";
+let OPS = null;
+let OPS_AT = 0;
+let opsLoading = false;
 
 function toast(html, cls) {
   let t = $("#toast");
@@ -87,6 +104,24 @@ async function doAction(name, params, opts = {}) {
     return await action(name, params);
   }
   return j;
+}
+
+async function loadOps(force = false) {
+  const now = Date.now();
+  if (!force && OPS && now - OPS_AT < 15_000) return OPS;
+  if (opsLoading) return OPS;
+  opsLoading = true;
+  try {
+    const j = await apiGet("/api/ops");
+    if (j) {
+      OPS = j;
+      OPS_AT = Date.now();
+    }
+  } catch {
+  } finally {
+    opsLoading = false;
+  }
+  return OPS;
 }
 
 function showTok() {
@@ -385,6 +420,8 @@ async function switchInstance(name) {
   const next = name && name !== "you" ? name : "";
   if (next === INSTANCE) return;
   INSTANCE = next;
+  OPS = null;
+  OPS_AT = 0;
   const seq = ++switchSeq;
   document.body.classList.remove("inst-in");
   document.body.classList.add("inst-switching");
@@ -508,6 +545,175 @@ function renderOverview() {
     barsEl.innerHTML = bars(fl.byRule || []);
     barsEl.dataset.key = fk;
   }
+}
+
+function statRow(label, value, cls = "mini") {
+  return `<div class="toggle-row"><span>${esc(label)}</span><span class="spacer"></span><span class="${esc(cls)}">${esc(value)}</span></div>`;
+}
+
+function renderHealth() {
+  const m = D?.main || {};
+  const c = m.metrics?.counters || {};
+  const pace = m.pacing || {};
+  const cd = m.cooldown || {};
+  const num = (v) => String(v ?? 0);
+  const rows = (pairs) => pairs.map(([label, value]) => statRow(label, value)).join("");
+  const body = $("#hlBody");
+  if (!body) return;
+  body.innerHTML =
+    `<div class="panel"><h2>Response &amp; cooldown</h2>` +
+    rows([
+      ["typing shown", num(pace.shown)],
+      ["typing skipped", num(pace.skipped)],
+      ["avg pacing delay", `${num(pace.avgDelayMs)} ms`],
+      ["pacing active now", pace.active ? "yes" : "no"],
+      ["cooldown active users", num(cd.active)],
+      ["cooldown tracked users", num(cd.tracked)],
+      ["cooldown window", `${Math.round((cd.windowMs ?? 5000) / 1000)} s`],
+    ]) +
+    `</div>` +
+    `<div class="panel"><h2>AI requests</h2>` +
+    rows([
+      ["calls", num(c.ai_calls)],
+      ["ok", num(c.ai_calls_ok)],
+      ["413 payload errors", num(c.ai_error_413)],
+      ["LM Studio errors", num(c.ai_error_lmstudio)],
+      ["Groq errors", num(c.ai_error_groq)],
+      ["#chat errors", num(c.ai_chat_error)],
+      ["chatbot errors", num(c.ai_chatbot_error)],
+    ]) +
+    `<div class="note mt-6">Counters are in-memory since the last process start. No prompt or message text is stored here.</div>` +
+    `</div>`;
+  const stat = $("#hlStat");
+  if (stat) stat.textContent = `sampled ${fmtTime(D?.generated_at || Date.now())}`;
+}
+
+async function renderStorage(force = false) {
+  const body = $("#soBody");
+  if (!body) return;
+  const ops = await loadOps(force);
+  const s = ops?.storage;
+  if (!s) {
+    body.innerHTML = '<div class="empty">storage snapshot unavailable.</div>';
+    return;
+  }
+  const rows = (pairs) => pairs.map(([label, value]) => statRow(label, value)).join("");
+  const backups = (s.backups || [])
+    .map((b) => `<tr><td><code>${esc(b.name)}</code></td><td class="num">${fmtBytes(b.bytes)}</td><td class="num">${fmtAge(b.ts)}</td></tr>`)
+    .join("");
+  body.innerHTML =
+    `<div class="panel"><h2>BotKV</h2>` +
+    rows([
+      ["backend", s.backend || "—"],
+      ["remote keys", String(s.remoteKeys ?? 0)],
+      ["local keys", String(s.localKeys ?? 0)],
+      ["disk warn", s.diskWarnMb ? `${s.diskWarnMb} MB` : "default"],
+      ["disk panic", s.diskPanicMb ? `${s.diskPanicMb} MB` : "default"],
+    ]) +
+    `</div>` +
+    `<div class="panel"><h2>Media cache</h2>` +
+    rows([
+      ["tracked files", String(s.mediaFiles ?? 0)],
+      ["tracked bytes", fmtBytes(s.mediaBytes)],
+      ["total cap", fmtBytes(s.mediaCapBytes)],
+    ]) +
+    `<div class="note mt-6">Main/media files live under <code>media/main</code>. This view is read-only.</div>` +
+    `</div>` +
+    `<div class="panel"><h2>Recent backups</h2>` +
+    (backups
+      ? `<table><tr><th>file</th><th>size</th><th>age</th></tr>${backups}</table>`
+      : '<div class="empty">no backups yet — use “backup now” in Remote control.</div>') +
+    `</div>`;
+  const stat = $("#soStat");
+  if (stat) stat.textContent = `snapshot ${fmtTime(ops.generated_at)}`;
+}
+
+async function renderConsent(force = false) {
+  const body = $("#coBody");
+  if (!body) return;
+  const ops = await loadOps(force);
+  const c = ops?.consent;
+  if (!c) {
+    body.innerHTML = '<div class="empty">consent snapshot unavailable.</div>';
+    return;
+  }
+  const rows = (pairs) => pairs.map(([label, value, cls]) => statRow(label, value, cls)).join("");
+  const staleCls = (c.staleRegistrations ?? 0) > 0 || (c.staleConsents ?? 0) > 0 ? "warn-text" : "mini";
+  body.innerHTML =
+    `<div class="panel"><h2>Legal versions</h2>` +
+    rows([
+      ["terms hash", String(c.termsHash || "—")],
+      ["privacy hash", String(c.privacyHash || "—")],
+    ]) +
+    `<div class="note mt-6">A hash change means <code>#register &lt;Name&gt; accept</code> is required again.</div>` +
+    `</div>` +
+    `<div class="panel"><h2>Registrations</h2>` +
+    rows([
+      ["registered", String(c.registered ?? 0)],
+      ["stale registrations", String(c.staleRegistrations ?? 0), staleCls],
+      ["consents", String(c.consents ?? 0)],
+      ["stale consents", String(c.staleConsents ?? 0), staleCls],
+      ["#pr / #dm pending", String(c.pending?.selfRoles ?? 0)],
+      ["join requests", String(c.pending?.joinRequests ?? 0)],
+      ["setup tokens", String(c.pending?.setupTokens ?? 0)],
+      ["kv rows inspected", c.kvAvailable ? "yes" : "no"],
+    ]) +
+    `</div>`;
+  const stat = $("#coStat");
+  if (stat) stat.textContent = `snapshot ${fmtTime(ops.generated_at)}`;
+}
+
+async function renderInbox(force = false) {
+  const body = $("#inBody");
+  if (!body) return;
+  const ops = await loadOps(force);
+  const box = ops?.inbox;
+  if (!box) {
+    body.innerHTML = '<div class="empty">inbox snapshot unavailable.</div>';
+    return;
+  }
+  const rows = (pairs) => pairs.map(([label, value, cls]) => statRow(label, value, cls)).join("");
+  const t = box.tickets || {};
+  const table = (head, items, cols) =>
+    items.length
+      ? `<table><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${items.join("")}</table>`
+      : '<div class="empty">nothing open here.</div>';
+  const approvals = (box.approvalRows || []).map((a) =>
+    `<tr><td><code>${esc(a.kind)}</code></td><td>${esc(a.id)}</td><td>${esc(a.group)}</td><td class="num">${fmtAge(a.ts)}</td></tr>`
+  );
+  const tickets = (box.ticketRows || []).map((x) =>
+    `<tr><td><code>${esc(x.kind)}</code></td><td><code>${esc(x.id)}</code></td><td>${esc(x.category)}</td><td>${esc(x.status)}</td><td class="num">${fmtAge(x.ts)}</td></tr>`
+  );
+  const votes = (box.voteRows || []).map((v) =>
+    `<tr><td>${esc(v.id)}</td><td class="num">${esc(v.yes)}</td><td class="num">${esc(v.no)}</td><td class="num">${fmtAge(v.ts)}</td></tr>`
+  );
+  const busy = (t.open ?? 0) + (box.approvalsPending ?? 0) + (box.banVotesOpen ?? 0) > 0 ? "warn-text" : "mini";
+  body.innerHTML =
+    `<div class="panel"><h2>Open queues</h2>` +
+    rows([
+      ["#pr / #dm approvals", String(box.approvalsPending ?? 0), busy],
+      ["join requests", String(box.joinRequests ?? 0)],
+      ["setup tokens", String(box.setupTokens ?? 0)],
+      ["tickets open", String(t.open ?? 0)],
+      ["tickets answered", String(t.answered ?? 0)],
+      ["tickets closed", String(t.closed ?? 0)],
+      ["SLA breached", String(t.slaBreached ?? 0), (t.slaBreached ?? 0) > 0 ? "warn-text" : "mini"],
+      ["SLA minutes", String(t.slaMinutes ?? 0)],
+      ["ban votes open", String(box.banVotesOpen ?? 0), busy],
+    ]) +
+    `</div>` +
+    `<div class="panel"><h2>Pending approvals</h2>` +
+    table(["command", "user", "group", "age"], approvals) +
+    `</div>` +
+    `<div class="panel"><h2>Open &amp; answered tickets</h2>` +
+    table(["kind", "id", "category", "status", "age"], tickets) +
+    `</div>` +
+    `<div class="panel"><h2>Ban votes</h2>` +
+    table(["user", "yes", "no", "age"], votes) +
+    `<div class="note mt-6">Read-only. Approve in the group with <code>#approve</code> / <code>#cancel</code>, answer tickets with <code>#answer</code>, vote with <code>#banvote yes|no</code>.</div>` +
+    `</div>`;
+  const stat = $("#inStat");
+  if (stat) stat.textContent = `snapshot ${fmtTime(ops.generated_at)}`;
 }
 
 function renderMinis() {
@@ -699,6 +905,11 @@ function renderFlags() {
 
 function logLine(e) {
   if (e?.ts && e.ts < logSince) return;
+  const level = String(e?.level || "info").toLowerCase();
+  if (!logLevels.has(level)) {
+    logLevels.add(level);
+    syncLogLevels();
+  }
   LOG.push(e);
   if (LOG.length > 600) LOG.splice(0, LOG.length - 600);
   if (logsPaused) {
@@ -706,6 +917,26 @@ function logLine(e) {
     return;
   }
   if (!document.hidden) renderLogs();
+}
+
+function logBucket(e) {
+  return String(e?.level || "info").toLowerCase();
+}
+
+function syncLogLevels() {
+  const sel = $("#lgLevel");
+  if (!sel) return;
+  const levels = [...logLevels].sort();
+  const key = levels.join("|");
+  if (sel.dataset.levels === key) return;
+  sel.dataset.levels = key;
+  sel.innerHTML = `<option value="">all levels</option>` +
+    levels.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join("");
+  if (logLevel && logLevels.has(logLevel)) sel.value = logLevel;
+  else {
+    logLevel = "";
+    sel.value = "";
+  }
 }
 
 function scrollAtBottom(el) {
@@ -727,6 +958,7 @@ function updateLogStatus() {
   const parts = [];
   if (logsPaused) parts.push("paused");
   parts.push(LOG.length + " buffered");
+  if (logLevel) parts.push(logLevel);
   if (logFilter) parts.push("filtered");
   st.textContent = parts.join(" · ");
 }
@@ -738,8 +970,9 @@ function renderLogs(forceScroll) {
   let html = "";
   for (const e of LOG) {
     const txt = String(e.text || "");
+    if (logLevel && logBucket(e) !== logLevel) continue;
     if (logFilter && txt.toLowerCase().indexOf(logFilter) < 0) continue;
-    html += `<div class="log ${esc(e.level || "")}"><span class="lt">${fmtTime(e.ts)}</span>${esc(txt)}</div>`;
+    html += `<div class="log ${esc(String(e.level || "").toLowerCase())}"><span class="lt">${fmtTime(e.ts)}</span>${esc(txt)}</div>`;
   }
   if (!html) html = '<div class="log placeholder">waiting for console stream…</div>';
   el.innerHTML = html;
@@ -753,8 +986,8 @@ async function openLogStream() {
   const back = await action("logs.tail", { n: 150 });
   if (back?.ok && back.data) {
     const tss = back.data.map((x) => x.ts || 0);
-    if (tss.length) logSince = Math.max(...tss, logSince);
     back.data.forEach(logLine);
+    if (tss.length) logSince = Math.max(...tss, logSince);
   }
   es = new EventSource("/api/events?token=" + encodeURIComponent(TOK));
   es.onmessage = (ev) => {
@@ -1516,6 +1749,10 @@ function renderActive() {
   else if (active === "flags") renderFlags();
   else if (active === "settings") renderSettings();
   else if (active === "logs") renderLogs();
+  else if (active === "health") renderHealth();
+  else if (active === "storage") renderStorage();
+  else if (active === "consent") renderConsent();
+  else if (active === "inbox") renderInbox();
 }
 
 async function refresh() {
@@ -1695,6 +1932,11 @@ document.querySelector("#nav").addEventListener("click", (e) => {
 
 $("#btnRefresh").addEventListener("click", refresh);
 
+$("#btnHealthRefresh").addEventListener("click", refresh);
+$("#btnStorageRefresh").addEventListener("click", () => renderStorage(true));
+$("#btnConsentRefresh").addEventListener("click", () => renderConsent(true));
+$("#btnInboxRefresh").addEventListener("click", () => renderInbox(true));
+
 $("#btnTok").addEventListener("click", () => {
   TOK = ($("#tokIn").value || "").trim();
   if (!TOK) { alert("enter a token"); return; }
@@ -1714,6 +1956,7 @@ $("#btnSend").addEventListener("click", async () => {
   if (det) det.innerHTML = `<div class="mini ${j.ok ? "ok" : "err"}">${esc(j.ok ? "sent via " + (via || "main") + " → " + num : j.error)}</div>`;
 });
 
+$("#lgLevel").addEventListener("change", (e) => { logLevel = e.target.value; renderLogs(); });
 $("#lgFilter").addEventListener("input", (e) => { logFilter = e.target.value.toLowerCase().trim(); renderLogs(); });
 $("#btnPause").addEventListener("click", () => {
   logsPaused = !logsPaused;
