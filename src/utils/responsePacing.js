@@ -30,6 +30,50 @@ let shown = 0;
 let skipped = 0;
 let delayTotalMs = 0;
 
+function typingRefreshMs() {
+  const n = Number.parseInt(
+    process.env.RESPONSE_PACE_TYPING_REFRESH_MS ?? "10000",
+    10
+  );
+  return Number.isFinite(n) && n > 0 ? n : 10_000;
+}
+
+// One typing indicator per response. It stays composing for the entire
+// command (including slow network work) and is paused exactly once at the end.
+export function startTyping(conn, jid) {
+  let cleared = false;
+  let chain = Promise.resolve();
+
+  const send = (state) => {
+    chain = chain
+      .then(async () => {
+        if (cleared && state === "composing") return;
+        try {
+          await conn?.sendPresenceUpdate?.(state, jid);
+        } catch {
+        }
+      })
+      .catch(() => {});
+    return chain;
+  };
+
+  void send("composing");
+  const timer = setInterval(() => {
+    void send("composing");
+  }, typingRefreshMs());
+  timer.unref?.();
+
+  return {
+    async stop() {
+      if (cleared) return;
+      cleared = true;
+      clearInterval(timer);
+      await chain;
+      await send("paused");
+    },
+  };
+}
+
 function int(value, min, max, fallback) {
   const n = Number(value);
   if (!Number.isFinite(n)) return fallback;
@@ -123,26 +167,7 @@ export function getResponsePacingStatus() {
 
 async function runPaced(conn, jid, config, fn) {
   return await storage.run(Object.create(null), async () => {
-    let cleared = false;
-    const clear = async () => {
-      if (cleared) return;
-      cleared = true;
-      try {
-        await conn?.sendPresenceUpdate?.("paused", jid);
-      } catch {
-       
-      }
-    };
-
-    try {
-      await conn?.sendPresenceUpdate?.("composing", jid);
-    } catch {
-     
-    }
-
-    const timer = setTimeout(() => {
-      clear().catch(() => {});
-    }, config.indicatorMs);
+    const typing = startTyping(conn, jid);
     shown += 1;
 
     try {
@@ -150,8 +175,7 @@ async function runPaced(conn, jid, config, fn) {
       delayTotalMs += config.delayMs;
       return await fn();
     } finally {
-      clearTimeout(timer);
-      await clear();
+      await typing.stop();
       bump("response_pace_shown", 1).catch(() => {});
       bump("response_pace_delay_ms", config.delayMs).catch(() => {});
     }

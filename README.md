@@ -235,6 +235,7 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 ### 1.11 Response pacing & global command cooldown (`src/utils/responsePacing.js`, `src/utils/commandCooldown.js`)
 
 - Pacing gives command answers one typing indicator plus a 600–1000 ms delay; `menu`, `help`, `ping`, `status`, `uptime`, `version`, `whoami`, `session`, `sessions` and privileged commands are skipped. Runtime config lives in the `response_pace` BotKV key.
+- The `composing` state stays on for the **whole** command — including slow AI/TTS/media work — and is paused only when the answer is ready. It refreshes every 10 s (`RESPONSE_PACE_TYPING_REFRESH_MS`) so WhatsApp does not let the indicator expire mid-command.
 - Every command a user sends is limited to one start per 5 seconds (`COMMAND_COOLDOWN_MS`, in-memory). The first throttled attempt gets one short `⏳ Please wait Ns…` notice; further attempts in the same window are silently ignored. Commands blocked by access, registration, flags, policy or validation do not consume the window.
 
 ---

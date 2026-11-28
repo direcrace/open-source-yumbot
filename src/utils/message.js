@@ -1,7 +1,7 @@
 
 
 import { ERROR_MESSAGES, SUCCESS_MESSAGES, UX } from "../config/constants.js";
-import { isPacingActive } from "./responsePacing.js";
+import { isPacingActive, startTyping } from "./responsePacing.js";
 
 export async function tr(en, de) {
   const { getLang } = await import("./i18n.js");
@@ -59,32 +59,14 @@ export async function ackCommand(conn, message, emoji = UX.ACK_REACT) {
   }
 }
 
-export async function withTyping(conn, jid, fn, { timeoutMs = 15_000 } = {}) {
+export async function withTyping(conn, jid, fn, { timeoutMs } = {}) {
   if (isPacingActive()) return await fn();
 
-  let cleared = false;
-  const clear = async () => {
-    if (cleared) return;
-    cleared = true;
-    try {
-      await conn.sendPresenceUpdate("paused", jid);
-    } catch {
-
-    }
-  };
-
-  try {
-    await conn.sendPresenceUpdate("composing", jid);
-  } catch {
-
-  }
-
-  const timer = setTimeout(clear, timeoutMs);
+  const typing = startTyping(conn, jid);
   try {
     return await fn();
   } finally {
-    clearTimeout(timer);
-    await clear();
+    await typing.stop();
   }
 }
 
