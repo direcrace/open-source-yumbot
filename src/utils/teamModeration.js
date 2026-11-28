@@ -1,4 +1,4 @@
-import { kvGet, kvSet } from "../database/botKv.js";
+import { kvGet, kvSet, withKvLock } from "../database/botKv.js";
 import { normalizeNumber } from "./access.js";
 
 const STRIKES_KEY = "team:strikes";
@@ -20,14 +20,16 @@ async function loadMap(storeKey) {
 export async function addStrike(number, reason, by) {
   const n = key(number);
   if (!n) return null;
-  const map = await loadMap(STRIKES_KEY);
-  const list = Array.isArray(map[n]) ? map[n] : [];
-  const entry = { reason: String(reason || "No reason").slice(0, 300), by: String(by || ""), ts: Date.now() };
-  list.push(entry);
-  while (list.length > STRIKE_LIMIT) list.shift();
-  map[n] = list;
-  await kvSet(STRIKES_KEY, map);
-  return list.length;
+  return await withKvLock(STRIKES_KEY, async () => {
+    const map = await loadMap(STRIKES_KEY);
+    const list = Array.isArray(map[n]) ? map[n] : [];
+    const entry = { reason: String(reason || "No reason").slice(0, 300), by: String(by || ""), ts: Date.now() };
+    list.push(entry);
+    while (list.length > STRIKE_LIMIT) list.shift();
+    map[n] = list;
+    await kvSet(STRIKES_KEY, map);
+    return list.length;
+  });
 }
 
 export async function getStrikes(number) {
@@ -40,20 +42,24 @@ export async function getStrikes(number) {
 export async function clearStrikes(number) {
   const n = key(number);
   if (!n) return false;
-  const map = await loadMap(STRIKES_KEY);
-  if (!Object.hasOwn(map, n)) return false;
-  delete map[n];
-  await kvSet(STRIKES_KEY, map);
-  return true;
+  return await withKvLock(STRIKES_KEY, async () => {
+    const map = await loadMap(STRIKES_KEY);
+    if (!Object.hasOwn(map, n)) return false;
+    delete map[n];
+    await kvSet(STRIKES_KEY, map);
+    return true;
+  });
 }
 
 export async function setTeamNote(number, text, by) {
   const n = key(number);
   if (!n || !String(text || "").trim()) return false;
-  const map = await loadMap(NOTES_KEY);
-  map[n] = { text: String(text).trim().slice(0, 600), by: String(by || ""), ts: Date.now() };
-  await kvSet(NOTES_KEY, map);
-  return true;
+  return await withKvLock(NOTES_KEY, async () => {
+    const map = await loadMap(NOTES_KEY);
+    map[n] = { text: String(text).trim().slice(0, 600), by: String(by || ""), ts: Date.now() };
+    await kvSet(NOTES_KEY, map);
+    return true;
+  });
 }
 
 export async function getTeamNote(number) {
@@ -67,11 +73,13 @@ export async function getTeamNote(number) {
 export async function clearTeamNote(number) {
   const n = key(number);
   if (!n) return false;
-  const map = await loadMap(NOTES_KEY);
-  if (!Object.hasOwn(map, n)) return false;
-  delete map[n];
-  await kvSet(NOTES_KEY, map);
-  return true;
+  return await withKvLock(NOTES_KEY, async () => {
+    const map = await loadMap(NOTES_KEY);
+    if (!Object.hasOwn(map, n)) return false;
+    delete map[n];
+    await kvSet(NOTES_KEY, map);
+    return true;
+  });
 }
 
 function validVote(vote) {
@@ -101,30 +109,35 @@ export async function listBanVotes() {
 export async function startBanVote(number, reason, by) {
   const n = key(number);
   if (!n) return null;
-  const vote = {
-    reason: String(reason || "No reason").slice(0, 300),
-    by: String(by || ""),
-    ts: Date.now(),
-    status: "open",
-    votes: {},
-  };
-  const map = await loadMap(BANVOTES_KEY);
-  map[n] = vote;
-  await kvSet(BANVOTES_KEY, map);
-  return { number: n, ...vote };
+  return await withKvLock(BANVOTES_KEY, async () => {
+    if (await getBanVote(n)) return null;
+    const vote = {
+      reason: String(reason || "No reason").slice(0, 300),
+      by: String(by || ""),
+      ts: Date.now(),
+      status: "open",
+      votes: {},
+    };
+    const map = await loadMap(BANVOTES_KEY);
+    map[n] = vote;
+    await kvSet(BANVOTES_KEY, map);
+    return { number: n, ...vote };
+  });
 }
 
 export async function castBanVote(number, voter, choice) {
   const n = key(number);
-  const map = await loadMap(BANVOTES_KEY);
-  const vote = map[n];
-  if (!validVote(vote)) return null;
-  if (Date.now() - (vote.ts || 0) > VOTE_TTL_MS || vote.status !== "open") return null;
-  const v = key(voter);
-  if (!v) return null;
-  vote.votes[v] = choice === "no" ? "no" : "yes";
-  await kvSet(BANVOTES_KEY, map);
-  return { number: n, ...vote };
+  return await withKvLock(BANVOTES_KEY, async () => {
+    const map = await loadMap(BANVOTES_KEY);
+    const vote = map[n];
+    if (!validVote(vote)) return null;
+    if (Date.now() - (vote.ts || 0) > VOTE_TTL_MS || vote.status !== "open") return null;
+    const v = key(voter);
+    if (!v) return null;
+    vote.votes[v] = choice === "no" ? "no" : "yes";
+    await kvSet(BANVOTES_KEY, map);
+    return { number: n, ...vote };
+  });
 }
 
 export async function voteTally(number) {
@@ -140,13 +153,15 @@ export async function voteTally(number) {
 
 export async function closeBanVote(number, status) {
   const n = key(number);
-  const map = await loadMap(BANVOTES_KEY);
-  const vote = map[n];
-  if (!validVote(vote)) return false;
-  vote.status = status === "passed" ? "passed" : "rejected";
-  vote.closedAt = Date.now();
-  await kvSet(BANVOTES_KEY, map);
-  return true;
+  return await withKvLock(BANVOTES_KEY, async () => {
+    const map = await loadMap(BANVOTES_KEY);
+    const vote = map[n];
+    if (!validVote(vote) || vote.status !== "open") return false;
+    vote.status = status === "passed" ? "passed" : "rejected";
+    vote.closedAt = Date.now();
+    await kvSet(BANVOTES_KEY, map);
+    return true;
+  });
 }
 
 export async function isBanVotePassed(number) {

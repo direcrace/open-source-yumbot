@@ -25,10 +25,34 @@ const DEFAULTS = {
 };
 
 const storage = new AsyncLocalStorage();
+const autotypingTimers = new Map();
 let cache = null;
 let shown = 0;
 let skipped = 0;
 let delayTotalMs = 0;
+
+export function scheduleAutotypingPause(jid, sendPause, ms = 2_000) {
+  cancelAutotypingPause(jid);
+  const timer = setTimeout(async () => {
+    autotypingTimers.delete(jid);
+    try {
+      await sendPause();
+    } catch {
+    }
+  }, ms);
+  timer.unref?.();
+  autotypingTimers.set(jid, timer);
+}
+
+export function cancelAutotypingPause(jid) {
+  const timer = autotypingTimers.get(jid);
+  if (timer) {
+    clearTimeout(timer);
+    autotypingTimers.delete(jid);
+    return true;
+  }
+  return false;
+}
 
 function typingRefreshMs() {
   const n = Number.parseInt(
@@ -167,6 +191,7 @@ export function getResponsePacingStatus() {
 
 async function runPaced(conn, jid, config, fn) {
   return await storage.run(Object.create(null), async () => {
+    cancelAutotypingPause(jid);
     const typing = startTyping(conn, jid);
     shown += 1;
 

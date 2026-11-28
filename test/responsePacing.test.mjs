@@ -12,6 +12,7 @@ const {
   isPacingActive,
   isResponsePacingEligible,
   getResponsePacingStatus,
+  scheduleAutotypingPause,
 } = await import("../src/utils/responsePacing.js");
 const { withTyping } = await import("../src/utils/message.js");
 const { processGroupGuards } = await import("../src/messages/groupGuards.js");
@@ -97,6 +98,29 @@ test("composing stays active for the whole slow command, paused only at the end"
   assert.equal(states[0], "composing");
   assert.ok(states.filter((s) => s === "composing").length >= 2);
   assert.ok(!statesDuringRun.includes("paused"));
+  assert.equal(states[states.length - 1], "paused");
+  assert.equal(states.filter((s) => s === "paused").length, 1);
+  delete process.env.RESPONSE_PACE_TYPING_REFRESH_MS;
+});
+
+test("a stale autotyping pause cannot interrupt a paced command", async () => {
+  process.env.RESPONSE_PACE_TYPING_REFRESH_MS = "20000";
+  const conn = fakeConn();
+  let stalePaused = false;
+  scheduleAutotypingPause("120363099999999999@g.us", async () => {
+    stalePaused = true;
+  }, 5);
+  const pace = await prepareResponsePacing({
+    message: groupMessage(),
+    name: "slowcmd",
+    privileged: false,
+  });
+  await pace.run(conn, async () => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+  });
+  const states = conn.calls.map((call) => call[0]);
+  assert.equal(stalePaused, false);
+  assert.equal(states[0], "composing");
   assert.equal(states[states.length - 1], "paused");
   assert.equal(states.filter((s) => s === "paused").length, 1);
   delete process.env.RESPONSE_PACE_TYPING_REFRESH_MS;

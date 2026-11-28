@@ -9,7 +9,7 @@ import { getGroupSettings, isBanned } from "../utils/groupSettings.js";
 import { normalizeNumber } from "../utils/access.js";
 import { auditMessage } from "../enterprise/audit.js";
 import { BOT_INFO } from "../config/constants.js";
-import { isResponsePacingEligible } from "../utils/responsePacing.js";
+import { cancelAutotypingPause, isResponsePacingEligible } from "../utils/responsePacing.js";
 
 function isSenderBot(message, conn) {
   const sender = message.sender || message.participant || "";
@@ -127,9 +127,9 @@ export async function processGroupGuards({ message, conn }, onBlock) {
       if (!defer) {
         try {
           await conn.sendPresenceUpdate("composing", message.from);
-          setTimeout(async () => {
-            try { await conn.sendPresenceUpdate("paused", message.from); } catch {  }
-          }, 2000);
+          scheduleAutotypingPause(message.from, async () => {
+            await conn.sendPresenceUpdate("paused", message.from);
+          });
         } catch {  }
       }
     }

@@ -267,7 +267,7 @@ function ranksModule() {
 
 export async function getSenderRankLevel(message, conn) {
   const { getRankLevel, RANK_LEVELS } = await ranksModule();
-  if (message?.key?.fromMe) return RANK_LEVELS.owner || 6;
+  if (message?.key?.fromMe) return RANK_LEVELS.owner ?? 7;
   let max = 0;
   for (const n of senderCandidates(message, conn)) {
     let level = 0;
@@ -302,8 +302,15 @@ export async function checkCommandAccess(message, command, conn) {
 
   const { RANK_LEVELS } = await ranksModule();
   const rankLevel = await getSenderRankLevel(message, conn);
-  const rankOwner = rankLevel === Infinity || rankLevel >= (RANK_LEVELS.owner || 6);
-  const rankCoOwner = rankLevel === Infinity || rankLevel >= (RANK_LEVELS["co-owner"] || 5);
+  const rankOwner = rankLevel === Infinity || rankLevel >= (RANK_LEVELS.owner ?? 7);
+  const rankCoOwner = rankLevel === Infinity || rankLevel >= (RANK_LEVELS["co-owner"] ?? 6);
+
+  if (command.type === "team" && !privileged && !rankCoOwner) {
+    const need = RANK_LEVELS.team ?? 5;
+    if (!(rankLevel === Infinity || rankLevel >= need)) {
+      return { allowed: false, silent: true, reason: "TEAM_ONLY" };
+    }
+  }
 
   const effOwner = owner || rankOwner;
 

@@ -102,7 +102,7 @@ export async function resolveEffectiveRank(message, conn) {
   for (const candidate of senderCandidates(message, conn)) {
     const rank = await getRank(candidate);
     const level = RANK_LEVELS[rank] || 0;
-    if (level === Infinity || (isRoot(candidate) && level >= (RANK_LEVELS.owner || 6))) return "owner";
+    if (level === Infinity || (isRoot(candidate) && level >= (RANK_LEVELS.owner ?? 7))) return "owner";
     if (level > bestLevel) {
       bestLevel = level;
       best = rank;

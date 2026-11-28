@@ -7,8 +7,8 @@ import {
   RANK_LEVELS,
   RANK_LABELS,
   ASSIGNABLE_RANKS,
-  getRank,
   listRanked,
+  resolveEffectiveRank,
   setRank,
   isRoot,
   isOwnerNumber,
@@ -57,7 +57,7 @@ command(
   },
   async (message, conn) => {
     const arg = (getCommandArgs(message.body, "team") || "").trim().toLowerCase();
-    const myRank = await getRank(message.sender);
+    const myRank = await resolveEffectiveRank(message, conn);
     const rawLevel = await getSenderRankLevel(message, conn);
     const myLevel = rawLevel === Infinity ? RANKS.length + 1 : rawLevel;
     const showAll = (arg === "all" || arg === "full") && rawLevel === Infinity;

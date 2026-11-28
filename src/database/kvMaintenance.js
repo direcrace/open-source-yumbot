@@ -32,7 +32,7 @@ export function isPrunableKey(key) {
 }
 
 function localPath(cfg) {
-  return String(cfg.LOCAL_DB_PATH || cfg.SQLITE_PATH || "").trim();
+  return String(cfg.SQLITE_PATH || cfg.LOCAL_DB_PATH || "").trim();
 }
 
 function externalBackend(cfg) {

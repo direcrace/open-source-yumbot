@@ -20,6 +20,8 @@ const {
   setSystemPrompt,
   resetSystemPrompt,
   loadDefaultSystemPrompt,
+  addMessage,
+  getFullHistory,
 } = await import("../src/utils/aiHistory.js");
 const { messageHandler } = await import("../src/messages/handler.js");
 const { resetCommandCooldowns } = await import("../src/utils/commandCooldown.js");
@@ -44,6 +46,16 @@ test("custom prompt wins and reset restores the bundled default", async () => {
   const restored = await resetSystemPrompt();
   assert.equal(restored, await loadDefaultSystemPrompt());
   assert.equal(await getSystemPrompt(), restored);
+});
+
+test("concurrent AI history writes keep both turns", async () => {
+  store.delete("aihist:locktest");
+  await Promise.all([
+    addMessage("locktest", { role: "user", content: "one" }),
+    addMessage("locktest", { role: "user", content: "two" }),
+  ]);
+  const hist = await getFullHistory("locktest");
+  assert.deepEqual(hist.map((m) => m.content).sort(), ["one", "two"]);
 });
 
 test("#aiprompt show/default/reset commands respond", async () => {

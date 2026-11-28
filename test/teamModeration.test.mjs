@@ -64,6 +64,16 @@ test("team notes are stored and cleared", async () => {
   assert.equal(await getTeamNote("777888999"), null);
 });
 
+test("starting a ban vote keeps an existing open ballot", async () => {
+  await startBanVote("555666777", "first", "team1");
+  await castBanVote("555666777", "team2", "yes");
+  assert.equal(await startBanVote("555666777", "second", "team3"), null);
+  const vote = await getBanVote("555666777");
+  assert.equal(vote.reason, "first");
+  assert.equal((await voteTally("555666777")).yes, 1);
+  await closeBanVote("555666777", "rejected");
+});
+
 test("ban vote needs two yes votes and a majority", async () => {
   await startBanVote("123123123", "raiding", "team1");
   await castBanVote("123123123", "team1", "yes");

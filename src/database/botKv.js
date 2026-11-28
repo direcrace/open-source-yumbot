@@ -31,6 +31,24 @@ export async function kvDel(key) {
   return b.set(key, null);
 }
 
+const kvLocks = new Map();
+
+// Serializes read-modify-write sequences inside this process. Concurrent
+// reactions and commands otherwise overwrite each other's BotKV mutations.
+export async function withKvLock(key, fn) {
+  const previous = kvLocks.get(key) || Promise.resolve();
+  let release;
+  const current = new Promise((resolve) => { release = resolve; });
+  kvLocks.set(key, current);
+  await previous;
+  try {
+    return await fn();
+  } finally {
+    if (kvLocks.get(key) === current) kvLocks.delete(key);
+    release();
+  }
+}
+
 export function attachHybridBotKv(remote, local) {
   kvBackend = {
     async get(key) {

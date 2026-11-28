@@ -1000,7 +1000,7 @@ command(
   async (message, conn) => {
     const selfNumber = normalizeNumber(message.sender || message.from);
     const rawArg = (getCommandArgs(message.body, "whois") || "").trim();
-    const targetRef = resolveTargetUser(message) || rawArg.split(/\s+/)[0] || selfNumber;
+    const targetRef = rawArg.split(/\s+/)[0] || resolveTargetUser(message) || selfNumber;
     const targetNumber = normalizeNumber(targetRef) || selfNumber;
     const isSelf = targetNumber === selfNumber;
 
@@ -1055,7 +1055,7 @@ command(
     lines.push(
       "",
       `_${await tr("RBAC = role-based access control: the permission role the bot uses for this member.", "RBAC = rollenbasierte Zugriffskontrolle: die Berechtigungsrolle, die der Bot für dieses Mitglied nutzt.")}_`,
-      await tr("Use `#rank` for staff levels.", "Staff-Stufen zeigt `#rank`.")
+      await tr("Team rank overview: `#team` (Team+).", "Team-Rangübersicht: `#team` (Team+).")
     );
 
     if (!isSelf) {

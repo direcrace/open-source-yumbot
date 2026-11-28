@@ -19,6 +19,15 @@ test("parseTtsInput keeps a single short token as text", () => {
   assert.deepEqual(parseTtsInput("ja"), { lang: "de", text: "ja" });
 });
 
+test("parseTtsInput does not mistake ordinary words for languages", () => {
+  assert.deepEqual(parseTtsInput("ja hallo"), { lang: "de", text: "ja hallo" });
+  assert.deepEqual(parseTtsInput("no thanks"), { lang: "de", text: "no thanks" });
+});
+
+test("parseTtsInput accepts an explicit language prefix", () => {
+  assert.deepEqual(parseTtsInput("ja: hallo"), { lang: "ja", text: "hallo" });
+});
+
 test("parseTtsInput ignores an unknown language token", () => {
   assert.deepEqual(parseTtsInput("klingon hello"), { lang: "de", text: "klingon hello" });
 });

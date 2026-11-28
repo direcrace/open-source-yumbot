@@ -1648,6 +1648,10 @@ function setNavOpen(open) {
 navToggle?.addEventListener("click", () => {
   setNavOpen(!document.body.classList.contains("nav-open"));
 });
+const phoneLayout = window.matchMedia?.("(max-width: 600px)");
+phoneLayout?.addEventListener?.("change", (event) => {
+  if (!event.matches) setNavOpen(false);
+});
 navBackdrop?.addEventListener("click", () => setNavOpen(false));
 
 document.addEventListener("keydown", (e) => {
@@ -1660,6 +1664,8 @@ document.addEventListener("keydown", (e) => {
 document.querySelector("#nav").addEventListener("click", (e) => {
   const btn = e.target.closest(".nav");
   if (!btn) return;
+  setNavOpen(false);
+  if (!D) return;
   active = btn.getAttribute("data-nav");
   document.querySelectorAll(".nav").forEach((n) => n.classList.toggle("active", n === btn));
   document.querySelectorAll(".sec").forEach((s) => s.classList.toggle("active", s.id === "sec-" + active));
@@ -1667,7 +1673,6 @@ document.querySelector("#nav").addEventListener("click", (e) => {
   else if (active === "logs") renderLogs();
   else if (active === "terminal") setTimeout(() => $("#tmIn").focus(), 60);
   renderActive();
-  setNavOpen(false);
 });
 
 $("#btnRefresh").addEventListener("click", refresh);

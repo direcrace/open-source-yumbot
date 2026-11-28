@@ -200,6 +200,13 @@ command(
         await replyFail(conn, message, await tr("Give a reason.", "Gib einen Grund an."));
         return;
       }
+      if (await getBanVote(target)) {
+        await replyFail(conn, message, await tr(
+          "There is already an open vote for that user.",
+          "Für diesen User läuft bereits eine Abstimmung."
+        ));
+        return;
+      }
       await startBanVote(target, reason, message.sender);
       await castBanVote(target, message.sender, "yes");
       await auditMessage(message, { action: "team.banvote.start", target, reason });
@@ -271,7 +278,7 @@ command(
     if (!(await requireRank(message, conn, "team"))) return;
     const arg = (getCommandArgs(message.body, "teamlog") || "").trim();
     const limit = Math.min(25, Math.max(1, Number.parseInt(arg, 10) || 10));
-    const entries = await queryAudit({ limit });
+    const entries = await queryAudit({ limit: 100 });
     const relevant = entries.filter((entry) =>
       /^(team\.|cmd\.warn|cmd\.mute|cmd\.kick|cmd\.ban|warn|mute|kick|ban)/i.test(String(entry.action || ""))
     );

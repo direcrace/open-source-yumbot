@@ -20,7 +20,8 @@ import {
   rememberAiMessage,
   isAiMessage,
 } from "../utils/aiHistory.js";
-import { isPrivileged } from "../utils/access.js";
+import { isPrivileged, isRankedAtLeast } from "../utils/access.js";
+import { getRegistrationStatus } from "../utils/registration.js";
 import { isBotBanned } from "../utils/globalBan.js";
 import { systemLog } from "../utils/logGroup.js";
 
@@ -71,11 +72,28 @@ async function callGroq(messages, { timeoutMs = 60_000 } = {}) {
   };
 }
 
+function hasContent(result) {
+  const content = result?.content;
+  return typeof content === "string" && !!content.trim() && content !== "(no response)";
+}
+
 async function callAI(messages) {
+  let lmError = null;
   try {
-    return await callLMStudio(messages);
-  } catch {
-    return await callGroq(messages);
+    const result = await callLMStudio(messages);
+    if (hasContent(result)) return result;
+    lmError = new Error("LM Studio returned no content");
+  } catch (error) {
+    lmError = error;
+  }
+  try {
+    const result = await callGroq(messages);
+    if (hasContent(result)) return result;
+    throw new Error("Groq returned no content");
+  } catch (error) {
+    throw new Error(
+      `AI unavailable (LM Studio: ${lmError?.message || "no content"}; Groq: ${error.message})`
+    );
   }
 }
 
@@ -129,12 +147,12 @@ command(
     const action = text.toLowerCase();
     if (action === "show") {
       const sys = await getSystemPrompt();
-      await reply(conn, message, `*System prompt:*\n${sys.slice(0, 3000)}${sys.length > 3000 ? "\n…" : ""}`);
+      await reply(conn, message, `*System prompt:*\n${sys.slice(0, 12000)}${sys.length > 12000 ? "\n…" : ""}`);
       return;
     }
     if (action === "default") {
       const sys = await loadDefaultSystemPrompt();
-      await reply(conn, message, `*Default system prompt:*\n${sys.slice(0, 3000)}${sys.length > 3000 ? "\n…" : ""}`);
+      await reply(conn, message, `*Default system prompt:*\n${sys.slice(0, 12000)}${sys.length > 12000 ? "\n…" : ""}`);
       return;
     }
     if (action === "reset") {
@@ -186,6 +204,14 @@ export async function handleChatbotReply({ message, conn }) {
 
     const sender = message.sender || "";
     if (await isBotBanned(sender)) return;
+
+    // Storing a user's text in AI history needs the same consent gate as #chat.
+    const registration = await getRegistrationStatus(sender).catch(() => ({ current: false }));
+    if (
+      !registration.current &&
+      !(await isPrivileged(message, conn)) &&
+      !(await isRankedAtLeast(message, conn, "admin"))
+    ) return;
 
     // Replying to a remembered AI answer always continues that conversation —
     // even when chatbot mode is off or the user is not on the allowlist.

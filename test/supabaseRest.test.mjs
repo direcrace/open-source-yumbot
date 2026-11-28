@@ -59,8 +59,9 @@ globalThis.fetch = async (url, options = {}) => {
     return new Response(null, { status: 204 });
   }
   if (method === "DELETE" && parsed.pathname.endsWith("/BotKV") && key) {
+    const existed = remote.has(key);
     remote.delete(key);
-    return new Response(null, { status: 204 });
+    return jsonResponse(existed ? [{ key }] : []);
   }
   return new Response("unexpected request", { status: 400 });
 };
@@ -81,6 +82,7 @@ test("REST botkv reads, writes and deletes through fetch", async () => {
   assert.equal(await kv.set("community:flags", { a: 1 }), true);
   assert.deepEqual(await kv.get("community:flags"), { a: 1 });
   assert.equal(await kv.del("community:flags"), true);
+  assert.equal(await kv.del("community:flags"), false);
   assert.equal(await kv.get("community:flags"), null);
 
   const post = calls.find((call) => call.options.method === "POST");

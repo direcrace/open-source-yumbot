@@ -15,12 +15,18 @@ const LANGUAGES = new Set([
   "uk", "ur", "uz", "vi", "xh", "yi", "zh", "zu",
 ]);
 
+const AMBIGUOUS_WORDS = new Set(["ja", "no", "so", "am", "is", "it", "es", "hi"]);
+
 export function parseTtsInput(raw) {
   const input = String(raw || "").trim();
+  const explicit = input.match(/^([a-z]{2})\s*[:：-]\s*(.+)$/i);
+  if (explicit && LANGUAGES.has(explicit[1].toLowerCase())) {
+    return { lang: explicit[1].toLowerCase(), text: explicit[2].trim() };
+  }
   const parts = input.split(/\s+/).filter(Boolean);
   if (parts.length > 1) {
     const first = parts[0].toLowerCase();
-    if (LANGUAGES.has(first)) {
+    if (LANGUAGES.has(first) && !AMBIGUOUS_WORDS.has(first)) {
       return { lang: first, text: parts.slice(1).join(" ").trim() };
     }
   }
@@ -57,7 +63,12 @@ command(
     type: "media",
   },
   async (message, conn) => {
-    const raw = getCommandArgs(message.body, "tts") || message.quoted?.text || "";
+    const args = (getCommandArgs(message.body, "tts") || "").trim();
+    const quoted = message.quoted?.text || "";
+    const isLangToken = LANGUAGES.has(args.toLowerCase());
+    const raw = quoted && (!args || isLangToken)
+      ? `${args} ${quoted}`.trim()
+      : args || quoted;
     const { lang, text } = parseTtsInput(raw);
     if (!text) {
       await replyFail(

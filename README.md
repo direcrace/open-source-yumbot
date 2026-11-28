@@ -271,7 +271,7 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 
 ### Team (`src/plugins/team.js`, `src/plugins/ranks.js`)
 
-- `#team` shows the rank hierarchy (`owner > co-owner > team > admin > mod > supporter > user`), your current rank/level, and only the team commands your rank can use. `#team all` is owner/root only.
+- `#team` shows the rank hierarchy (`owner > co-owner > team > admin > mod > supporter > user`), your current rank/level, and only the team commands your rank can use. `#team all` is owner/root only. Commands typed as `team` (team menu/list/status, rank overview, team moderation) are gated to Team+; other users see no response.
 - `#teamlist` lists ranked members grouped by tier using registered names; `#teamstatus` shows mode, log level, autoflag, support/ticket config, open tickets and team size. `#teamhelp` is a shortcut to the menu.
 - `#teamset <@user|number> <rank>` (co-owner+) assigns ranks with hierarchy protection: you cannot grant a rank equal to or higher than your own, and owner/root cannot be changed. `supporter` is assignable and grants limited `warn` / `mute` / `unwarn` / `unmute` rights even without group-admin status; bans, kicks and settings stay Admin+.
 - `#strike add|list|clear <user> [reason]` maintains disciplinary strikes (Mod+, clearing Admin+). `#teamnote set|show|clear <user> [text]` stores one internal note per number (Team+). `#teamlog [limit]` shows recent team/moderation audit entries (Team+). `#banvote start <user> <reason>` opens a 7-day global ban vote for Team+; `yes` / `no` / `status` / `cancel` handle it. A ban is applied only with at least two `yes` votes and a majority. Strikes, notes and votes live in `team:*` BotKV keys.
@@ -300,7 +300,7 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 ### Search (`src/plugins/search.js`)
 
 - `#movie` (OMDB), `#anime` (Jikan → AniList fallback), `#lyrics`, `#github`, `#translate` (translate-google-api), `#qr` (qrcode), `#img` (Pinterest → Openverse → Wikimedia Commons fallback chain with source/license caption; also accepts a direct/pinterest image URL), `#weather` (Open-Meteo), `#wiki`, `#reddit`, `#npm`, `#define`, `#news` (NEWS_API_KEY), `#search` (DuckDuckGo).
-- `#tts [lang] <text>` — free text-to-speech via Google Translate TTS (Node `fetch`, no API key, no npm package); default language `de`, 180-character cap, MP3 audio reply. The submitted text is passed to Google — see Privacy Policy.
+- `#tts [lang] <text>` — free text-to-speech via Google Translate TTS (Node `fetch`, no API key, no npm package); default language `de`, 180-character cap, MP3 audio reply. `#tts en <text>` with a quoted message speaks that message. Ordinary words such as `ja` / `no` are spoken as text; use `#tts ja: <text>` (or `ja -`) to force a language. The submitted text is passed to Google — see Privacy Policy.
 - `#img` uses the modular, free [`src/modules/imageResolver/`](src/modules/imageResolver/index.js): SSRF/redirect validation, streamed size caps, magic-byte MIME checks, graceful Pinterest CAPTCHA/auth failures and pluggable providers. Details, error codes and config: [`IMAGE-RESOLVER.md`](IMAGE-RESOLVER.md).
 
 ### Fun & novelty (`src/plugins/fun.js`, `src/plugins/bloat.js`, `src/plugins/voice.js`)

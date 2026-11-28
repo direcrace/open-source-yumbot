@@ -63,11 +63,11 @@ async function get(key) {
 }
 
 async function del(key) {
-  await request(filter(key), {
+  const rows = await request(filter(key), {
     method: "DELETE",
-    headers: { Prefer: "return=minimal" },
+    headers: { Prefer: "return=representation" },
   });
-  return true;
+  return Array.isArray(rows) && rows.length > 0;
 }
 
 async function set(key, value) {

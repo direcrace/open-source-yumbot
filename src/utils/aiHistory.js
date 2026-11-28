@@ -2,7 +2,7 @@
 
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { kvGet, kvSet, kvDel } from "../database/botKv.js";
+import { kvGet, kvSet, kvDel, withKvLock } from "../database/botKv.js";
 
 const HIST_PREFIX = "aihist:";
 const HIST_LIMIT = 20;
@@ -22,18 +22,23 @@ export function loadDefaultSystemPrompt() {
   if (!defaultSystemPromptPromise) {
     defaultSystemPromptPromise = readFile(DEFAULT_SYSTEM_PROMPT_FILE, "utf8")
       .then((text) => text.trim() || FALLBACK_SYSTEM_PROMPT)
-      .catch(() => FALLBACK_SYSTEM_PROMPT);
+      .catch(() => {
+        defaultSystemPromptPromise = null;
+        return FALLBACK_SYSTEM_PROMPT;
+      });
   }
   return defaultSystemPromptPromise;
 }
 
 export async function rememberAiMessage(id) {
   if (!id) return;
-  const raw = await kvGet(AI_MSG_KEY);
-  const ids = Array.isArray(raw) ? raw.map(String) : [];
-  ids.push(String(id));
-  while (ids.length > AI_MSG_LIMIT) ids.shift();
-  await kvSet(AI_MSG_KEY, ids);
+  await withKvLock(AI_MSG_KEY, async () => {
+    const raw = await kvGet(AI_MSG_KEY);
+    const ids = Array.isArray(raw) ? raw.map(String) : [];
+    ids.push(String(id));
+    while (ids.length > AI_MSG_LIMIT) ids.shift();
+    await kvSet(AI_MSG_KEY, ids);
+  });
 }
 
 export async function isAiMessage(id) {
@@ -53,10 +58,13 @@ export async function getFullHistory(sender) {
 }
 
 export async function addMessage(sender, msg) {
-  const hist = await getHistory(sender);
-  hist.push(msg);
-  if (hist.length > HIST_LIMIT) hist.splice(0, hist.length - HIST_LIMIT);
-  await kvSet(`${HIST_PREFIX}${sender}`, hist);
+  const storeKey = `${HIST_PREFIX}${sender}`;
+  await withKvLock(storeKey, async () => {
+    const hist = await getHistory(sender);
+    hist.push(msg);
+    if (hist.length > HIST_LIMIT) hist.splice(0, hist.length - HIST_LIMIT);
+    await kvSet(storeKey, hist);
+  });
 }
 
 export async function clearHistory(sender) {
@@ -98,15 +106,19 @@ export async function isUserAllowed(sender) {
 export async function addUser(number) {
   const n = String(number).replace(/\D/g, "");
   if (!n) return;
-  const list = await listAllowedUsers();
-  if (!list.includes(n)) list.push(n);
-  await kvSet(USERS_KEY, list);
+  await withKvLock(USERS_KEY, async () => {
+    const list = await listAllowedUsers();
+    if (!list.includes(n)) list.push(n);
+    await kvSet(USERS_KEY, list);
+  });
 }
 
 export async function removeUser(number) {
   const n = String(number).replace(/\D/g, "");
-  const list = (await listAllowedUsers()).filter((u) => u !== n);
-  await kvSet(USERS_KEY, list);
+  await withKvLock(USERS_KEY, async () => {
+    const list = (await listAllowedUsers()).filter((u) => u !== n);
+    await kvSet(USERS_KEY, list);
+  });
 }
 
 export async function listAllowedUsers() {
