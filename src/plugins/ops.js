@@ -14,6 +14,14 @@ import { resolveEffectiveRank, RANK_LABELS } from "../utils/ranks.js";
 import { getUserStats, levelFromXp, memberTier } from "../utils/communityStats.js";
 import { gitPull, npmInstall } from "../utils/gitUpdate.js";
 import { restartService } from "../system/platform.js";
+import { listTickets } from "../utils/supportTickets.js";
+import {
+  buildProfileImage,
+  getWatermarkChoice,
+  setWatermarkChoice,
+  getModerationSummary,
+  isBlacklisted,
+} from "../utils/profileCard.js";
 
 async function requireControl(conn, message) {
   if (isSubConnection(conn)) {
@@ -374,10 +382,56 @@ command(
     const stats = await getUserStats(number);
     const level = levelFromXp(stats?.points || 0);
     const memberTitle = memberTier(level);
-    await reply(conn, message, await tr(
-      `👤 *Who am I*\n• Name: ${message.pushName || "unknown"}\n• Number: ${number || message.sender}\n• Rank: *${rankName}* · Level ${level} (${memberTitle})\n• RBAC role: ${roleName}\n• Creator: ${creator ? "yes" : "no"} · Owner: ${owner ? "yes" : "no"} · Sudo: ${sudo ? "yes" : "no"}${isGw}\n\n_Rank updates live after \`#setrank\` / \`#teamset\`. HP: \`#whois\`.`,
-      `👤 *Wer bin ich*\n• Name: ${message.pushName || "unbekannt"}\n• Nummer: ${number || message.sender}\n• Rang: *${rankName}* · Stufe ${level} (${memberTitle})\n• RBAC-Rolle: ${roleName}\n• Ersteller: ${creator ? "ja" : "nein"} · Besitzer: ${owner ? "ja" : "nein"} · Sudo: ${sudo ? "ja" : "nein"}${isGw}\n\n_Rang aktualisiert sich live nach \`#setrank\` / \`#teamset\`. Details: \`#whois\`.`
-    ));
+    const yes = await tr("yes", "ja");
+    const no = await tr("no", "nein");
+    const openTickets = (await listTickets({ number, status: "open", limit: 100 })).length;
+    const moderation = await getModerationSummary(number);
+    const blacklisted = (await isBlacklisted(number)) ? yes : no;
+    const image = await buildProfileImage(conn, number, await getWatermarkChoice(number));
+
+    const lines = [
+      `👤 *${await tr("Who am I", "Wer bin ich")}*`,
+      `• ${await tr("Name", "Name")}: ${message.pushName || await tr("unknown", "unbekannt")}`,
+      `• ${await tr("Number", "Nummer")}: \`${number || message.sender}\``,
+      `• ${await tr("Rank", "Rang")}: *${rankName}* · ${await tr("Level", "Stufe")} ${level} (${memberTitle})`,
+      `• ${await tr("RBAC role", "RBAC-Rolle")}: ${roleName}`,
+      `• ${await tr("Open tickets", "Offene Tickets")}: ${openTickets}`,
+      `• ${await tr("Mod actions", "Mod-Aktionen")}: ${moderation.count} · ${await tr("last", "zuletzt")}: ${moderation.last}`,
+      `• ${await tr("Blacklisted", "Auf Blacklist")}: ${blacklisted}`,
+      `• ${await tr("Creator", "Ersteller")}: ${creator ? yes : no} · ${await tr("Owner", "Besitzer")}: ${owner ? yes : no} · Sudo: ${sudo ? yes : no}${isGw}`,
+      "",
+      `_${await tr("RBAC = role-based access control: the permission role the bot uses for you.", "RBAC = rollenbasierte Zugriffskontrolle: die Berechtigungsrolle, die der Bot für dich nutzt.")}_`,
+      `_${await tr("Rank updates live after \`#setrank\` / \`#teamset\`. More: \`#whois\`.", "Rang aktualisiert sich live nach \`#setrank\` / \`#teamset\`. Details: \`#whois\`.")}_`,
+    ];
+    await reply(conn, message, image ? { image, caption: lines.join("\n") } : lines.join("\n"));
+  }
+);
+
+command(
+  { pattern: "watermark", fromMe: false, desc: "Choose your profile watermark (1|2|off)", type: "info" },
+  async (message, conn) => {
+    const raw = String(getCommandArgs(message.body, "watermark") || "").trim().toLowerCase();
+    const number = normalizeNumber(message.sender || message.from);
+    if (!raw) {
+      const current = await getWatermarkChoice(number);
+      await reply(conn, message, await tr(
+        `Usage: \`#watermark 1|2|off\` · current: *${current}*`,
+        `Benutzung: \`#watermark 1|2|off\` · aktuell: *${current}*`
+      ));
+      return;
+    }
+    try {
+      const value = await setWatermarkChoice(number, raw === "aus" ? "off" : raw);
+      await replyOk(conn, message, await tr(
+        `Profile watermark set to *${value}*.`,
+        `Profil-Watermark gesetzt auf *${value}*.`
+      ));
+    } catch {
+      await replyFail(conn, message, await tr(
+        "Usage: `#watermark 1|2|off`.",
+        "Benutzung: `#watermark 1|2|off`."
+      ));
+    }
   }
 );
 

@@ -192,6 +192,7 @@ Replaces the old single-page HTML console with a real static dashboard (7 "secti
 - **Remote** pane: connection lifecycle, "send a message as the bot" composer (from `chatIndex.js`), temporal **message log** (`src/enterprise/messageLog.js`, RAM-only, env `MSGLOG_CAP` 250) with **media cache** (`src/enterprise/mediaCache.js`, `media/<session>/`, `MEDIA_MAX_MB` 25 / `MEDIA_TOTAL_MB` 256, served at `GET /media/<session>/<logId>`, creator-only).
 - **Stats**: `statsStore.js` — in-memory sparkline series + BotKV-persisted hourly aggregates (`stats_hourly`, 7-day retention). Env: `STATS_SAMPLE_MS`, `STATS_SERIES_MAX`, `STATS_HOURLY_RETENTION_HOURS`.
 - **Invite onboarding** (`src/enterprise/invites.js`): public `GET /invite/<token>` page + `POST /invite/<token>/pair` to provision a Mini without DMing (env `INVITE_TTL_MS` 24 h, `INVITE_MAX_USES` 3, IP rate limits; persists to `sessions/invites.json`).
+- **Mobile layout**: below 600 px the nav becomes a `☰` drawer with a tap-to-close backdrop, low-value topbar chips collapse, inputs get 16 px font (no iOS zoom), toolbars/tables wrap or scroll horizontally, and `100dvh` is used for full-height panes. No new assets or dependencies.
 
 ### 1.6 Admin HTTP auth tiering (`src/enterprise/adminHttp.js`, 22 → 661 lines)
 
@@ -227,6 +228,15 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 - Logging never downloads media. `raw` stores metadata/keys (truncated); phone numbers and message text are plaintext, so keep `logs/` private.
 - Env: `AUDIT_LOG_DIR`, `AUDIT_LOG_LEVEL`, `AUDIT_LOG_PREFIX`, `AUDIT_MESSAGE_PREFIX`, `AUDIT_RAW_PREFIX`, `AUDIT_LOG_BODY_MAX`, `AUDIT_LOG_RAW_MAX`.
 
+### 1.10 Bundled AI system prompt (`src/assets/onyxsys.txt`)
+- `#chat` and chatbot replies now default to the bundled Onyx persona prompt in `src/assets/onyxsys.txt` instead of the generic "helpful assistant" line. An operator-set prompt via `#aiprompt <text>` overrides it; `#aiprompt show` / `default` inspect the active/bundled prompt and `#aiprompt reset` restores the file. The system message is still sent first on every request, before the per-user history.
+- FurAffinity integration was intentionally deferred: no free, reliable API/ToS basis was confirmed, so no endpoint or scraping was added.
+
+### 1.11 Response pacing & global command cooldown (`src/utils/responsePacing.js`, `src/utils/commandCooldown.js`)
+
+- Pacing gives command answers one typing indicator plus a 600–1000 ms delay; `menu`, `help`, `ping`, `status`, `uptime`, `version`, `whoami`, `session`, `sessions` and privileged commands are skipped. Runtime config lives in the `response_pace` BotKV key.
+- Every command a user sends is limited to one start per 5 seconds (`COMMAND_COOLDOWN_MS`, in-memory). The first throttled attempt gets one short `⏳ Please wait Ns…` notice; further attempts in the same window are silently ignored. Commands blocked by access, registration, flags, policy or validation do not consume the window.
+
 ---
 
 <h2 align="center">⚡ 2. New commands</h2>
@@ -254,15 +264,16 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 - Owner/sudo setup: `#setsupportgroup` inside the destination group (or `#setsupportgroup <group-jid>` / `status`), `#setticketdelivery group|dm|both|off` (`dm` sends full content only to the reporter; the group gets an ID-only notice), `#setticketroute <category> here|<jid>|clear` for per-category routing and `#setsla <minutes|off>` for unanswered-ticket reminders (default 360 min, 5-min check cycle). `#answer` also works inside a routed category group. Reminders are one-shot per ticket and tracked via `slaNotifiedAt`.
 - Member progression: XP is the existing points counter (100 XP = one member level). Titles: `Newcomer → Member → Regular → Veteran → Legend`. `#level` shows progress and badges; `#mystats` and `#leaderboard` show level/title. Titles are cosmetic and never grant staff permissions.
 - Karma: `#thanks @user` (24 h cooldown per pair, 8 helpful XP for the recipient), `#tophelpers` for the weekly ranking. Earned achievements are shown with `#badges` and in `#level` / `#whois` (`Registered`, `First Ticket`, `Responder`, `Helper`, `Top Helper`, `Thanked`, `Chatter`, `Commander`, `Reporter`, `Veteran`, `Legend`).
-- `#whois` shows your own profile at any time; other members' profiles require Mod+ and are audit-logged. Mod+ results show registered names/status, not bare numbers.
+- `#whois` shows your own profile at any time; other members' profiles require Mod+ and are audit-logged. Mod+ results show registered names/status, not bare numbers. Both `#whois` and `#whoami` show a watermarked profile picture, RBAC role (with a short explanation), open tickets, moderation-action count/last action and blacklist status. `#watermark 1|2|off` picks the profile watermark (`1` = `watermark2.png`, `2` = `onyxwatermark.png`, default `1`); the viewed user's choice is used, and missing/unreachable profile pictures simply fall back to text.
 - Stats: `#mystats`, `#leaderboard`, `#resetstats`. Counters (messages/commands/reports/tickets) are stored per number in BotKV; no message text is kept for stats.
 - Data rights: `#mydata` sends a private JSON export of your stored data (registration, consent, stats, AI history, tickets, thanks, notes, to-dos, reminders). `#mydata delete` / `#forgetme` deletes those records; `#forgetai` clears only the AI history. Registration/consent proof and append-only audit logs are intentionally retained (use `#unregister` for registration).
 
 ### Team (`src/plugins/team.js`, `src/plugins/ranks.js`)
 
-- `#team` shows the rank hierarchy (`owner > co-owner > team > admin > mod > user`), your current rank/level, and only the team commands your rank can use. `#team all` is owner/root only.
-- `#teamlist` lists ranked members grouped by tier using registered names; `#teamstatus` shows mode, log level, autoflag, support/ticket config, open tickets and team size.
-- `#teamset <@user|number> <rank>` (co-owner+) assigns ranks with hierarchy protection: you cannot grant a rank equal to or higher than your own, and owner/root cannot be changed.
+- `#team` shows the rank hierarchy (`owner > co-owner > team > admin > mod > supporter > user`), your current rank/level, and only the team commands your rank can use. `#team all` is owner/root only.
+- `#teamlist` lists ranked members grouped by tier using registered names; `#teamstatus` shows mode, log level, autoflag, support/ticket config, open tickets and team size. `#teamhelp` is a shortcut to the menu.
+- `#teamset <@user|number> <rank>` (co-owner+) assigns ranks with hierarchy protection: you cannot grant a rank equal to or higher than your own, and owner/root cannot be changed. `supporter` is assignable and grants limited `warn` / `mute` / `unwarn` / `unmute` rights even without group-admin status; bans, kicks and settings stay Admin+.
+- `#strike add|list|clear <user> [reason]` maintains disciplinary strikes (Mod+, clearing Admin+). `#teamnote set|show|clear <user> [text]` stores one internal note per number (Team+). `#teamlog [limit]` shows recent team/moderation audit entries (Team+). `#banvote start <user> <reason>` opens a 7-day global ban vote for Team+; `yes` / `no` / `status` / `cancel` handle it. A ban is applied only with at least two `yes` votes and a majority. Strikes, notes and votes live in `team:*` BotKV keys.
 - Ranks live in `community:ranks` BotKV. The `team` category also appears in `#menu team`; `#rank` / `#ranks` / `#setrank` are grouped there too.
 
 ### Group access & onboarding (`src/plugins/groupAccess.js`, `src/utils/groupRequests.js`)
@@ -275,7 +286,7 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 
 ### Ops & system (`src/plugins/ops.js`, `src/plugins/system.js`, `src/plugins/settings.js`)
 
-- `#uptime`, `#version`, `#update` (creator: fast-forward pull with explicit `origin <branch>` + npm install + restart; works on clones without upstream tracking), `#restart`, `#logs`, `#health` (CPU/RAM/RSS/disk free + warn threshold/queue/core panic), `#config` (runtime prefix/botname/mode/policies), `#permissions`, `#whoami`, `#session`, `#sessions`, `#ratelimit`, `#diagnostics`, `#debug`, `#setcreator`, `#creatormenu`, `#setowner`.
+- `#uptime`, `#version`, `#update` (creator: fast-forward pull with explicit `origin <branch>` + npm install + restart; works on clones without upstream tracking), `#restart`, `#logs`, `#health` (CPU/RAM/RSS/disk free + warn threshold/queue/core panic), `#config` (runtime prefix/botname/mode/policies), `#permissions`, `#whoami`, `#watermark`, `#session`, `#sessions`, `#ratelimit`, `#diagnostics`, `#debug`, `#setcreator`, `#creatormenu`, `#setowner`.
 - `#metrics` (owner/sudo, runtime counters) and `#communitymetrics` (owner/sudo, aggregate counts only: registrations, users needing re-accept, stale consents, rank distribution, open group requests/actions/setup tokens, ticket status, BotKV key counts — no names or numbers of people).
 - `#reboot`, `#shutdown`, `#sys` (host snapshot + thresholds), `#dev`, `#minilog`, `#syswatch`, `#corepanic` (force a panic / `pm2 stop`).
 - `#anticall` (global, auto-reject calls with a DM reply) and `#alwaysonline` (global presence).

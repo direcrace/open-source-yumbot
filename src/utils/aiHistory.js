@@ -1,6 +1,8 @@
 
 
-import { kvGet, kvSet } from "../database/botKv.js";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { kvGet, kvSet, kvDel } from "../database/botKv.js";
 
 const HIST_PREFIX = "aihist:";
 const HIST_LIMIT = 20;
@@ -9,6 +11,21 @@ const CHATBOT_KEY = "chatbot_enabled";
 const USERS_KEY = "chatbot_users";
 const AI_MSG_KEY = "ai:message_ids";
 const AI_MSG_LIMIT = 500;
+const DEFAULT_SYSTEM_PROMPT_FILE = fileURLToPath(
+  new URL("../assets/onyxsys.txt", import.meta.url)
+);
+const FALLBACK_SYSTEM_PROMPT = "You are a helpful WhatsApp bot assistant. Be concise.";
+
+let defaultSystemPromptPromise;
+
+export function loadDefaultSystemPrompt() {
+  if (!defaultSystemPromptPromise) {
+    defaultSystemPromptPromise = readFile(DEFAULT_SYSTEM_PROMPT_FILE, "utf8")
+      .then((text) => text.trim() || FALLBACK_SYSTEM_PROMPT)
+      .catch(() => FALLBACK_SYSTEM_PROMPT);
+  }
+  return defaultSystemPromptPromise;
+}
 
 export async function rememberAiMessage(id) {
   if (!id) return;
@@ -48,11 +65,17 @@ export async function clearHistory(sender) {
 
 export async function getSystemPrompt() {
   const p = await kvGet(SYSTEM_KEY);
-  return typeof p === "string" ? p : "You are a helpful WhatsApp bot assistant. Be concise.";
+  if (typeof p === "string" && p.trim()) return p;
+  return await loadDefaultSystemPrompt();
 }
 
 export async function setSystemPrompt(text) {
   await kvSet(SYSTEM_KEY, text);
+}
+
+export async function resetSystemPrompt() {
+  await kvDel(SYSTEM_KEY);
+  return await loadDefaultSystemPrompt();
 }
 
 export async function isChatbotEnabled() {

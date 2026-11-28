@@ -5,6 +5,7 @@ import { validateCommand } from "../utils/validation.js";
 import { checkCommandAccess, isPrivileged, isRankedAtLeast, normalizeNumber } from "../utils/access.js";
 import { sendError, ackCommand, tr } from "../utils/message.js";
 import { prepareResponsePacing } from "../utils/responsePacing.js";
+import { checkCommandCooldown } from "../utils/commandCooldown.js";
 import { validateGroupPermissions } from "../utils/group.js";
 import { groupCache } from "../utils/cache.js";
 import { getGroupSettings } from "../utils/groupSettings.js";
@@ -112,6 +113,8 @@ const REGISTRATION_EXEMPT = new Set([
 
 const REGISTRATION_NOTICE_MS = 5 * 60 * 1000;
 const registerNoticeAt = new Map();
+
+const LIGHT_MOD_COMMANDS = new Set(["warn", "unwarn", "mute", "unmute"]);
 
 async function checkRegistration(message, conn, command, name, privileged) {
   try {
@@ -255,12 +258,16 @@ export async function messageHandler(params) {
 
       const rankedAdmin =
         command.adminOnly && (await isRankedAtLeast(message, conn, "admin"));
+      const rankedLightMod =
+        command.adminOnly &&
+        LIGHT_MOD_COMMANDS.has(name) &&
+        (await isRankedAtLeast(message, conn, "supporter"));
 
       const groupValidation = validateGroupPermissions(
         message,
         groupMetadata,
         {
-          adminOnly: command.adminOnly && !rankedAdmin,
+          adminOnly: command.adminOnly && !rankedAdmin && !rankedLightMod,
           botAdminRequired: command.botAdminRequired,
         },
         conn
@@ -270,6 +277,21 @@ export async function messageHandler(params) {
         await sendError(conn, message.from, groupValidation.error);
         return;
       }
+    }
+
+    const cooldown = checkCommandCooldown(normalizeNumber(message.sender || message.from));
+    if (!cooldown.ok) {
+      if (cooldown.notify) {
+        await sendError(
+          conn,
+          message.from,
+          await tr(
+            `⏳ Please wait ${cooldown.wait}s before the next command.`,
+            `⏳ Bitte warte ${cooldown.wait}s vor dem nächsten Befehl.`
+          )
+        );
+      }
+      return;
     }
 
     const pacing = await prepareResponsePacing({ message, name, privileged });

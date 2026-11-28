@@ -10,6 +10,7 @@
 </head>
 <body>
 <div class="app">
+  <div id="navBackdrop" class="nav-backdrop" hidden></div>
 
   <aside class="sidebar">
     <div class="brand">YUM<span class="mut">BOT</span></div>
@@ -31,15 +32,16 @@
 
   <div class="main">
     <header class="topbar">
+      <button id="navToggle" class="nav-toggle" aria-label="Toggle navigation" aria-expanded="false">☰</button>
       <span class="chip" title="main whatsapp connection"><span id="hMain" class="dot off"></span><b id="hMainTxt">—</b></span>
       <span class="chip">mode <b id="hMode">?</b></span>
       <span class="chip">up <b id="hUp">?</b></span>
-      <span class="chip">PID <b id="hPid">?</b></span>
-      <span class="chip">RSS <b id="hRss">?</b></span>
-      <span class="chip">heap <b id="hHeap">?</b></span>
-      <span class="chip">queue <b id="hQueue">?</b></span>
-      <span class="chip">flags <b id="hFlags">?</b></span>
-      <span class="chip" title="core panic monitor"><span id="hPanic" class="dot on"></span>panic</span>
+      <span class="chip hide-sm">PID <b id="hPid">?</b></span>
+      <span class="chip hide-sm">RSS <b id="hRss">?</b></span>
+      <span class="chip hide-sm">heap <b id="hHeap">?</b></span>
+      <span class="chip hide-sm">queue <b id="hQueue">?</b></span>
+      <span class="chip hide-sm">flags <b id="hFlags">?</b></span>
+      <span class="chip hide-sm" title="core panic monitor"><span id="hPanic" class="dot on"></span>panic</span>
       <span class="chip" id="hRole" title="dashboard token tier">creator</span>
       <span class="spacer"></span>
       <span class="chip inst" id="hInst" hidden data-act="instLocal" title="click to return to the local dashboard">viewing —</span>

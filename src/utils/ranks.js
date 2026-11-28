@@ -6,6 +6,7 @@ const RANKS_KEY = "community:ranks";
 
 export const RANKS = [
   "user",
+  "supporter",
   "mod",
   "admin",
   "team",
@@ -15,15 +16,17 @@ export const RANKS = [
 
 export const RANK_LEVELS = {
   user: 1,
-  mod: 2,
-  admin: 3,
-  team: 4,
-  "co-owner": 5,
-  owner: 6,
+  supporter: 2,
+  mod: 3,
+  admin: 4,
+  team: 5,
+  "co-owner": 6,
+  owner: 7,
 };
 
 export const ASSIGNABLE_RANKS = [
   "user",
+  "supporter",
   "mod",
   "admin",
   "team",
@@ -32,6 +35,7 @@ export const ASSIGNABLE_RANKS = [
 
 export const RANK_LABELS = {
   user: "User",
+  supporter: "Supporter",
   admin: "Admin",
   mod: "Moderator",
   team: "Team",

@@ -1636,8 +1636,25 @@ document.addEventListener("click", (e) => {
   renderRemote();
 });
 
+const navToggle = document.querySelector("#navToggle");
+const navBackdrop = document.querySelector("#navBackdrop");
+
+function setNavOpen(open) {
+  document.body.classList.toggle("nav-open", open);
+  if (navToggle) navToggle.setAttribute("aria-expanded", String(open));
+  if (navBackdrop) navBackdrop.hidden = !open;
+}
+
+navToggle?.addEventListener("click", () => {
+  setNavOpen(!document.body.classList.contains("nav-open"));
+});
+navBackdrop?.addEventListener("click", () => setNavOpen(false));
+
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeMlPreview();
+  if (e.key === "Escape") {
+    closeMlPreview();
+    setNavOpen(false);
+  }
 });
 
 document.querySelector("#nav").addEventListener("click", (e) => {
@@ -1650,6 +1667,7 @@ document.querySelector("#nav").addEventListener("click", (e) => {
   else if (active === "logs") renderLogs();
   else if (active === "terminal") setTimeout(() => $("#tmIn").focus(), 60);
   renderActive();
+  setNavOpen(false);
 });
 
 $("#btnRefresh").addEventListener("click", refresh);

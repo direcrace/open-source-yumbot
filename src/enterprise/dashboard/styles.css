@@ -976,3 +976,93 @@ tr:hover td { background: rgba(77,163,255,.02); }
 .invite-t code { color: var(--acc); font-size: 11px; }
 .invite-acts { margin-left: auto; display: flex; gap: 6px; flex: none; }
 .invite-acts button { padding: 3px 10px; font-size: 11px; }
+
+.nav-toggle,
+.nav-backdrop { display: none; }
+
+@media (max-width: 600px) {
+  .app { display: block; height: 100vh; height: 100dvh; }
+  .main { height: 100vh; height: 100dvh; }
+
+  .nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 42px;
+    height: 40px;
+    padding: 0;
+    font-size: 18px;
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    width: min(82vw, 280px);
+    height: 100vh;
+    height: 100dvh;
+    flex: none;
+    flex-direction: column;
+    padding: 14px 10px;
+    gap: 10px;
+    border-right: 1px solid var(--line);
+    border-bottom: none;
+    overflow-y: auto;
+    transform: translateX(-102%);
+    transition: transform 180ms ease;
+    z-index: 60;
+  }
+  .brand { display: block; }
+  #nav { flex-direction: column; flex-wrap: nowrap; width: 100%; gap: 4px; }
+  .nav { width: 100%; padding: 11px 13px; font-size: 13px; }
+  .side-foot { display: flex; }
+  .nav-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    background: rgba(0, 0, 0, .6);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+  }
+  .nav-backdrop[hidden] { display: none; }
+  body.nav-open .sidebar { transform: translateX(0); }
+  body.nav-open { overflow: hidden; }
+
+  .topbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 8px 10px;
+    gap: 5px;
+  }
+  .topbar::-webkit-scrollbar { display: none; }
+  .topbar .chip { flex: none; white-space: nowrap; }
+  .topbar .chip.hide-sm { display: none; }
+  #btnRefresh { flex: none; }
+
+  #content { padding: 10px; }
+  .panel { padding: 11px; }
+  .toolbar { gap: 6px; }
+  .toolbar > input, .toolbar > select { flex: 1 1 100%; min-width: 0 !important; width: 100% !important; }
+  .toolbar > button { flex: 1 1 auto; }
+  #tNum, #lgFilter, #auFilter, #rcRoleNum, #rcPairNum, #invLabel, #tokIn {
+    width: 100% !important;
+    flex: 1 1 100% !important;
+  }
+  .tokbox { flex-wrap: wrap; }
+
+  button, input, select, textarea { min-height: 40px; }
+  input:not([type="checkbox"]):not([type="radio"]), select, textarea { font-size: 16px; }
+  .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .charts, .fleet-grid, .mlcards, .settings-grid { grid-template-columns: 1fr; }
+  .bar-row > span:first-child { width: auto !important; min-width: 92px; }
+  .score-bar { width: 48px; }
+  table { display: block; overflow-x: auto; white-space: nowrap; }
+  th { position: static; }
+  .row-actions { min-width: 120px; }
+  .scroller, .term { height: calc(100vh - 150px); height: calc(100dvh - 150px); }
+  .term-in { flex-wrap: wrap; }
+  .term-in input { min-width: 140px; }
+  .toast { left: 10px; right: 10px; bottom: 10px; max-width: none; }
+}

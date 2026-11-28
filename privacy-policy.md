@@ -31,11 +31,12 @@ Whoever runs a main instance controls what it stores, logs, and retains, includi
 
 ## 2. What the Bot Does
 
-* **Community** — registration (`#register`, `#unregister`), staff ranks/roles, the TEAM menu, member levels/titles (`#level`), badges (`#badges`), thanks/karma (`#thanks`, `#tophelpers`), activity statistics (`#mystats`, `#leaderboard`), profile lookup (`#whois`), `#resetstats` and self-service data export/deletion (`#mydata`, `#forgetai`).
+* **Community** — registration (`#register`, `#unregister`), staff ranks/roles (including `supporter`), the TEAM menu, member levels/titles (`#level`), badges (`#badges`), thanks/karma (`#thanks`, `#tophelpers`), activity statistics (`#mystats`, `#leaderboard`), profile lookup (`#whois`), `#resetstats` and self-service data export/deletion (`#mydata`, `#forgetai`).
+* **Team moderation** — `#strike` stores a short reason, the acting staff number and a timestamp per number (Mod+; clearing Admin+). `#teamnote` stores one short internal note per number (Team+). `#banvote` stores an open vote with the reason, the starter, each voter's choice and timestamps for up to 7 days; a passed vote bans the target from the Bot and is recorded in the audit log. `#teamlog` reads recent moderation audit entries (Team+ only).
 * **Support & reports** — `#ticket` / `#support` and `#report`, with delivery configured by the operator via `#setsupportgroup` / `#setticketdelivery` (`group`, `dm`, `both`, `off`) and `#setticketroute` for per-category groups. Replies use `#answer <text>` in the support or routed category group. `#setsla` controls one-shot reminders for unanswered tickets.
 * **Moderation** — `#antilink`, `#antispam`, `#antibot`, `#warn`, `#mute`, `#kick`, `#ban`, welcome/goodbye and other group tools.
 * **Group access** — `#pr` / `#dm` (self-promotion/self-demotion with group-admin approval), `#apr` / `#adm` (sudo promotion/demotion), `#setrequestreceive` / `#request` / `#rq` (bot-join requests) and `#setupaccept` (team setup acceptance).
-* **AI chat** (`#chat`, `#aiprompt`) via a connected backend, plus media processing and search/utilities.
+* **AI chat** (`#chat`, `#aiprompt`) via a connected backend, plus media processing and search/utilities. A bundled Onyx system prompt (`src/assets/onyxsys.txt`) is the default; an operator-set prompt overrides it and `#aiprompt reset` restores the bundled one.
 * **Text-to-speech** (`#tts`) turns short text into an audio clip via Google Translate TTS; the submitted text is sent to Google.
 * **Personal utilities** — notes, to-dos, reminders, polls.
 * **Onyx Mini** (`#pair`) — optional linking of your own WhatsApp number as a sub-session.
@@ -123,7 +124,7 @@ This data is used only to handle your request and to keep an audit trail. False 
 
 The Bot keeps activity counters (messages, commands, reports, tickets, points/XP) to build member levels, cosmetic titles, `#level`, `#mystats` and `#leaderboard`. These are derived from operational metadata only — no message text is stored for this purpose — and are informational, may be inaccurate or reset. Member levels/titles never grant staff permissions; staff ranks are separate. They are associated with your WhatsApp number and/or registered name. You can delete your own counters with `#resetstats` or ask us under Section 10.
 
-`#whois` shows your registered name, staff rank, member level/title, badges and activity counters. You can always view your own profile; other members' profiles are visible only to Mod+ staff, and each such lookup is written to the audit log. Mod+ results show names and status, not bare phone numbers; your own number is only shown to you.
+`#whoami` and `#whois` show the registered name, staff rank, RBAC role, member level/title, badges, activity counters, open tickets, a count and last action from the moderation audit log, and blacklist status. You can always view your own profile; other members' profiles are visible only to Mod+ staff, and each such lookup is written to the audit log. Mod+ results show names and status, not bare phone numbers; your own number is only shown to you. To draw the card, the Bot requests the displayed user's WhatsApp profile picture, applies that user's watermark choice locally (`#watermark 1|2|off`, stored per number in BotKV) and sends the combined image as a reply. No copy of the picture is stored; if it cannot be fetched, the text-only card is sent instead.
 
 `#thanks` stores only normalized numbers, a timestamp and a 24-hour cooldown per pair; the recipient receives 8 helpful XP. Badges are derived from those counters and your existing stats/tickets — no additional message content is stored for them.
 

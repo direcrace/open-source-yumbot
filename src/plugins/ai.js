@@ -9,6 +9,8 @@ import {
   clearHistory,
   getSystemPrompt,
   setSystemPrompt,
+  resetSystemPrompt,
+  loadDefaultSystemPrompt,
   isChatbotEnabled,
   toggleChatbot,
   isUserAllowed,
@@ -121,10 +123,29 @@ command(
 );
 
 command(
-  { pattern: "aiprompt", fromMe: true, desc: "Set AI system prompt", type: "owner" },
+  { pattern: "aiprompt", fromMe: true, desc: "Show/set/reset AI system prompt", type: "owner" },
   async (message, conn) => {
-    const text = getCommandArgs(message.body, "aiprompt") || "";
-    if (!text) { await replyFail(conn, message, await tr(`Usage: \`${BOT_INFO.PREFIX}aiprompt <system prompt>\``, `Benutzung: \`${BOT_INFO.PREFIX}aiprompt <system-prompt>\``)); return; }
+    const text = (getCommandArgs(message.body, "aiprompt") || "").trim();
+    const action = text.toLowerCase();
+    if (action === "show") {
+      const sys = await getSystemPrompt();
+      await reply(conn, message, `*System prompt:*\n${sys.slice(0, 3000)}${sys.length > 3000 ? "\n…" : ""}`);
+      return;
+    }
+    if (action === "default") {
+      const sys = await loadDefaultSystemPrompt();
+      await reply(conn, message, `*Default system prompt:*\n${sys.slice(0, 3000)}${sys.length > 3000 ? "\n…" : ""}`);
+      return;
+    }
+    if (action === "reset") {
+      await resetSystemPrompt();
+      await replyOk(conn, message, await tr("System prompt reset to the bundled Onyx default.", "System-Prompt auf das mitgelieferte Onyx-Default zurückgesetzt."));
+      return;
+    }
+    if (!text) {
+      await replyFail(conn, message, await tr(`Usage: \`${BOT_INFO.PREFIX}aiprompt <text|show|default|reset>\``, `Benutzung: \`${BOT_INFO.PREFIX}aiprompt <Text|show|default|reset>\``));
+      return;
+    }
     await setSystemPrompt(text);
     await replyOk(conn, message, await tr("System prompt updated.", "System-Prompt aktualisiert."));
   }

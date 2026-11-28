@@ -7,6 +7,13 @@ import {
 } from "../utils/access.js";
 import { resolveTargetUser } from "../utils/group.js";
 import { auditMessage } from "../enterprise/audit.js";
+import { getUserRole } from "../enterprise/rbac.js";
+import {
+  buildProfileImage,
+  getWatermarkChoice,
+  getModerationSummary,
+  isBlacklisted,
+} from "../utils/profileCard.js";
 import { systemLog } from "../utils/logGroup.js";
 import { BOT_INFO } from "../config/constants.js";
 import { getRegistration } from "../utils/registration.js";
@@ -1021,26 +1028,39 @@ command(
     const level = levelFromXp(xp);
     const openTickets = (await listTickets({ number: targetNumber, status: "open", limit: 100 })).length;
     const badges = await getBadges(targetNumber);
+    const role = await getUserRole(targetNumber);
+    const moderation = await getModerationSummary(targetNumber);
+    const blacklisted = (await isBlacklisted(targetNumber))
+      ? await tr("yes", "ja")
+      : await tr("no", "nein");
+    const image = await buildProfileImage(conn, targetNumber, await getWatermarkChoice(targetNumber));
     const name = reg?.name || message.pushName || (isSelf ? targetNumber : await tr("Unknown member", "Unbekanntes Mitglied"));
 
     const lines = [
       `🪪 *${await tr("Profile", "Profil")}*`,
       `• ${await tr("Name", "Name")}: *${name}*`,
       `• ${await tr("Rank", "Rang")}: ${label(rank)}`,
+      `• ${await tr("RBAC role", "RBAC-Rolle")}: ${role}`,
       `• ${await tr("Member level", "Member-Stufe")}: ${level} (${memberTier(level)})`,
       `• ${await tr("Badges", "Abzeichen")}: ${formatBadges(badges)}`,
       `• XP: ${xp}`,
       `• ${await tr("Activity", "Aktivität")}: ${stats?.messages || 0} msgs · ${stats?.commands || 0} cmds · ${stats?.reports || 0} reports · ${stats?.tickets || 0} tickets`,
       `• ${await tr("Open tickets", "Offene Tickets")}: ${openTickets}`,
+      `• ${await tr("Mod actions", "Mod-Aktionen")}: ${moderation.count} · ${await tr("last", "zuletzt")}: ${moderation.last}`,
+      `• ${await tr("Blacklisted", "Auf Blacklist")}: ${blacklisted}`,
       `• ${await tr("Registered", "Registriert")}: ${reg ? fmtDate(reg.ts) : await tr("no", "nein")}`,
       `• ${await tr("Last seen", "Zuletzt aktiv")}: ${stats?.lastAt ? fmtDate(stats.lastAt) : "-"}`,
     ];
     if (isSelf) lines.push("", `• ${await tr("Number", "Nummer")}: \`${targetNumber}\``);
-    lines.push("", await tr("Use `#rank` for staff levels.", "Staff-Stufen zeigt `#rank`."));
+    lines.push(
+      "",
+      `_${await tr("RBAC = role-based access control: the permission role the bot uses for this member.", "RBAC = rollenbasierte Zugriffskontrolle: die Berechtigungsrolle, die der Bot für dieses Mitglied nutzt.")}_`,
+      await tr("Use `#rank` for staff levels.", "Staff-Stufen zeigt `#rank`.")
+    );
 
     if (!isSelf) {
       await auditMessage(message, { action: "community.whois", target: targetNumber });
     }
-    await reply(conn, message, lines.join("\n"));
+    await reply(conn, message, image ? { image, caption: lines.join("\n") } : lines.join("\n"));
   }
 );
