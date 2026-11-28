@@ -1,8 +1,8 @@
-# Dashboard-Tunnel / Reverse-Proxy — Anleitung (VPS & Hosting-Panel)
+# Dashboard-Zugriff über den Panel-Proxy
 
-Ziel: Das Web-Dashboard `/ui` sicher erreichbar machen — entweder über den
-**Panel-Proxy** (empfohlen, HTTPS ist schon da) oder über einen **cloudflared
-Quick-Tunnel**.
+Ziel: Das Web-Dashboard `/ui` sicher erreichbar machen — ausschließlich über den
+**Panel-Proxy**. Der Panel liefert bereits HTTPS und das Zertifikat; ein
+zusätzlicher Tunnel-Prozess ist weder nötig noch vorgesehen.
 
 > **Wichtig:** Seit dem Fix liest der Bot `SERVER_PORT` automatisch und bindet
 > im Panel-Modus auf `0.0.0.0`. Die Meldung
@@ -23,26 +23,27 @@ ADMIN_HTTP_HOST=0.0.0.0
 - `SERVER_PORT` **nicht selbst setzen** — das Panel injiziert ihn automatisch.
 - `ADMIN_HTTP_PORT` darf bleiben, wird aber ignoriert, wenn `SERVER_PORT` da ist.
 - Token ist **pflicht**: ohne Token startet der HTTP-Server gar nicht.
+- Token nie in Chats, Screenshots oder öffentliche Repos posten.
 
 Code aktualisieren (Web-Konsole):
 
 ```bash
 cd /home/container
-git pull
+git pull origin main
 npm install --no-fund --no-audit
 ```
 
 Startbefehl im Panel (*Startup Command*):
 
 ```bash
-cd /home/container && { [ -d node_modules/better-sqlite3 ] || npm install --no-fund --no-audit; } && exec node ${STARTUP_FILE}
+cd /home/container && if [ -f package.json ]; then npm install --no-fund --no-audit; fi && exec node ${STARTUP_FILE}
 ```
 
-`STARTUP_FILE=index.js` setzen, dann **Restart** im Panel.
+`STARTUP_FILE=index.js` setzen, dann **Restart** im Panel. Nach jeder `.env`-Änderung gilt ebenfalls: Panel-Restart, nicht nur Bot-Reboot.
 
 ---
 
-## 1. Variante A — Panel-Proxy (empfohlen)
+## 1. Panel-Proxy einrichten
 
 1. Obenstehende `.env` setzen und neu starten.
 2. Prüfen, dass die App auf dem vom Panel vergebenen Port lauscht:
@@ -72,68 +73,12 @@ Zeigt jetzt z. B. `Web dashboard: port 3000 @ 0.0.0.0 (panel)`.
 https://<DEINE-PANEL-DOMAIN>/ui?token=<ADMIN_HTTP_TOKEN>
 ```
 
-Die HTTPS-Domain und das Zertifikat stellt das Panel bereit — du brauchst
-keinen cloudflared-Tunnel, wenn dieser Weg funktioniert.
+Die HTTPS-Domain und das Zertifikat stellt das Panel bereit. Es gibt keinen
+zweiten Prozess und keine zusätzliche URL.
 
 ---
 
-## 2. Variante B — cloudflared Quick-Tunnel
-
-Nutzen, wenn der Panel-Port nicht erreichbar ist oder du eine separate URL willst.
-Der Tunnel zeigt auf den lokalen Dashboard-Port.
-
-### 2.1 cloudflared herunterladen (Web-Konsole)
-
-```bash
-cd /home/container
-case "$(uname -m)" in
-  x86_64|amd64) CF_ARCH=amd64 ;;
-  aarch64|arm64) CF_ARCH=arm64 ;;
-  *) CF_ARCH=amd64 ;;
-esac
-curl -L --fail -o cloudflared "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-${CF_ARCH}"
-chmod +x cloudflared
-./cloudflared --version
-```
-
-### 2.2 Tunnel starten
-
-Vordergrund (URL sofort sichtbar, Terminal darf nicht geschlossen werden):
-
-```bash
-./cloudflared tunnel --url "http://127.0.0.1:${SERVER_PORT}" --no-autoupdate
-```
-
-Hintergrund (überlebt das Schließen des Terminals, falls das Panel Prozesse nicht killt):
-
-```bash
-nohup ./cloudflared tunnel --url "http://127.0.0.1:${SERVER_PORT}" --no-autoupdate > cloudflared.log 2>&1 &
-echo $! > cloudflared.pid
-sleep 10
-grep -oE 'https://[a-z0-9-]+\.trycloudflare\.com' cloudflared.log | head -1
-```
-
-Output ist eine URL wie `https://abc-def-ghi.trycloudflare.com`. Dashboard:
-
-```text
-https://abc-def-ghi.trycloudflare.com/ui?token=<ADMIN_HTTP_TOKEN>
-```
-
-Tunnel stoppen:
-
-```bash
-kill "$(cat cloudflared.pid)" 2>/dev/null || pkill -f 'cloudflared tunnel'
-```
-
-Hinweise:
-- Die `trycloudflare.com`-URL ändert sich **bei jedem Start**.
-- Quick-Tunnels brauchen ausgehenden UDP-Port 7844 — manche Panels blockieren das.
-- Wenn das Panel Hintergrundjobs beim Trennen beendet: Tunnel als zweiten
-  Startprozess / Service eintragen oder `screen`/`tmux` nutzen (falls vorhanden).
-
----
-
-## 3. Fehlerbehebung
+## 2. Fehlerbehebung
 
 | Symptom | Command | Lösung |
 |---|---|---|
@@ -143,7 +88,6 @@ Hinweise:
 | `HTTP port set but ADMIN_HTTP_TOKEN missing` | `grep ADMIN_HTTP .env` | `ADMIN_HTTP_TOKEN` setzen und neu starten |
 | Panel-Proxy sieht nichts, lokales curl geht | `grep ADMIN_HTTP_HOST .env` | Host auf `0.0.0.0` setzen (nicht `127.0.0.1`) |
 | `401 unauthorized` im Browser | — | Token in `?token=…` stimmt nicht mit `ADMIN_HTTP_TOKEN` überein |
-| cloudflared startet, keine URL | `tail -50 cloudflared.log` | UDP 7844 blockiert → Panel-Proxy (Variante A) nutzen |
 
 Umgebung auf einmal anzeigen:
 
@@ -154,12 +98,12 @@ env | grep -E 'SERVER_PORT|ADMIN_HTTP|STARTUP_FILE'
 Prozess prüfen:
 
 ```bash
-ps aux | grep -E 'node|cloudflared' | grep -v grep
+ps aux | grep -E 'node' | grep -v grep
 ```
 
 ---
 
-## 4. Sicherheit
+## 3. Sicherheit
 
 - `/health` ist bewusst **ohne** Token erreichbar (für Healthchecks).
 - `/ui` und alle `/api/...`-Routes brauchen `?token=…` oder `Authorization: Bearer …`.
@@ -172,7 +116,7 @@ ps aux | grep -E 'node|cloudflared' | grep -v grep
 
 ---
 
-## 5. Relevante Bot-Befehle (Owner)
+## 4. Relevante Bot-Befehle (Owner)
 
 ```text
 #update               → git pull + npm install + Neustart (Creator)
@@ -191,15 +135,13 @@ git pull origin main
 npm install --no-fund --no-audit
 ```
 
-Nach jeder Änderung an `.env` gilt: **Panel-Restart**, nicht nur Bot-Reboot.
-
 ---
 
-## 6. Schnellkopie (Panel-Variante)
+## 5. Schnellkopie (Panel-Variante)
 
 ```bash
 cd /home/container
-git pull
+git pull origin main
 npm install --no-fund --no-audit
 echo "Port: $SERVER_PORT"
 curl -s "http://127.0.0.1:${SERVER_PORT}/health"

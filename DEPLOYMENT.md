@@ -171,9 +171,10 @@ ADMIN_HTTP_HOST=0.0.0.0
 notwendig, damit der Panel-Proxy den Port erreicht (sonst: *„got nothing back
 on its port"*). Dashboard: `https://<PANEL-DOMAIN>/ui?token=<TOKEN>`.
 
-Ohne Panel (lokal / cloudflared) stattdessen `ADMIN_HTTP_PORT=9000` und
-`ADMIN_HTTP_HOST=127.0.0.1` setzen. Komplette Anleitung inkl. Tunnel und
-Fehlerbehebung: [`DASHBOARD-TUNNEL.md`](DASHBOARD-TUNNEL.md).
+Ohne Panel bleibt das Dashboard nur lokal erreichbar: `ADMIN_HTTP_PORT=9000`
+und `ADMIN_HTTP_HOST=127.0.0.1` setzen. Ein zusätzlicher Tunnelprozess ist
+nicht vorgesehen. Komplette Anleitung und Fehlerbehebung:
+[`DASHBOARD-TUNNEL.md`](DASHBOARD-TUNNEL.md).
 
 ## systemd (eigener Server)
 

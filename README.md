@@ -193,11 +193,12 @@ Replaces the old single-page HTML console with a real static dashboard (7 "secti
 - **Stats**: `statsStore.js` — in-memory sparkline series + BotKV-persisted hourly aggregates (`stats_hourly`, 7-day retention). Env: `STATS_SAMPLE_MS`, `STATS_SERIES_MAX`, `STATS_HOURLY_RETENTION_HOURS`.
 - **Invite onboarding** (`src/enterprise/invites.js`): public `GET /invite/<token>` page + `POST /invite/<token>/pair` to provision a Mini without DMing (env `INVITE_TTL_MS` 24 h, `INVITE_MAX_USES` 3, IP rate limits; persists to `sessions/invites.json`).
 - **Mobile layout**: below 600 px the nav becomes a `☰` drawer with a tap-to-close backdrop, low-value topbar chips collapse, inputs get 16 px font (no iOS zoom), toolbars/tables wrap or scroll horizontally, and `100dvh` is used for full-height panes. No new assets or dependencies.
+- **Design system**: one token layer (`src/enterprise/dashboard/styles.css`) drives surfaces, text, status colors, spacing, radii and shadows; shared components cover buttons, panels, badges, meters, states and section headers. Charts and tones use semantic classes, not inline colors. The old aurora/sheen/glow overrides are gone; each section has a real `<h1>`, dangerous actions sit in a labeled group, and operator warnings use `aria-live`. The mobile drawer and all DOM/action hooks are unchanged.
 
 ### 1.6 Admin HTTP auth tiering (`src/enterprise/adminHttp.js`, 22 → 661 lines)
 
 - Two tiers: **creator** (`ADMIN_HTTP_TOKEN`) and **operator** (`ADMIN_OPERATOR_TOKEN`, restricted: no reboot/shutdown/terminal/panic — enforced by `CREATOR_ONLY_ACTIONS`).
-- Panel hosting: `SERVER_PORT` takes precedence over `ADMIN_HTTP_PORT` and binds `0.0.0.0` by default so the panel proxy can reach `/health`. Full setup (panel proxy + cloudflared tunnel + troubleshooting): [`DASHBOARD-TUNNEL.md`](DASHBOARD-TUNNEL.md).
+- Panel hosting: `SERVER_PORT` takes precedence over `ADMIN_HTTP_PORT` and binds `0.0.0.0` by default so the panel proxy can reach `/health`. Full setup and troubleshooting: [`DASHBOARD-TUNNEL.md`](DASHBOARD-TUNNEL.md). The panel proxy is the only supported dashboard route — no extra tunnel process.
 - **Remote-control watchdog** (`src/enterprise/rcMonitor.js`): every operator action carries a weight; high rolling score warns then **locks** the operator out (like a mini suspend), with audit + creator DM notification. Danger actions require an armed server-side confirm (90 s TTL). Env: `RC_MONITOR`, `RC_FLAG_WARN` (30), `RC_FLAG_LOCK` (80), `RC_FLAG_WINDOW_MS`, `RC_FLAG_LOCKOUT_MS`, `RC_FLAG_RETENTION_DAYS`.
 - `group-wide sends` (group/broadcast) can never fire without explicit arming.
 

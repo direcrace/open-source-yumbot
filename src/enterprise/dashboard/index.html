@@ -15,14 +15,17 @@
   <aside class="sidebar">
     <div class="brand">YUM<span class="mut">BOT</span></div>
     <nav id="nav">
-      <button class="nav active" data-nav="overview">Overview</button>
-      <button class="nav" data-nav="minis">Minis</button>
-      <button class="nav" data-nav="remote">Remote</button>
-      <button class="nav" data-nav="flags">Flags</button>
-      <button class="nav" data-nav="logs">Logs</button>
-      <button class="nav" data-nav="audit">Audit</button>
-      <button class="nav" data-nav="terminal">Terminal</button>
-      <button class="nav" data-nav="settings">Settings</button>
+      <span class="nav-label" aria-hidden="true">Monitor</span>
+      <button class="nav active" data-nav="overview" aria-controls="sec-overview" aria-current="page">Overview</button>
+      <button class="nav" data-nav="minis" aria-controls="sec-minis">Minis</button>
+      <button class="nav" data-nav="remote" aria-controls="sec-remote">Remote</button>
+      <button class="nav" data-nav="flags" aria-controls="sec-flags">Flags</button>
+      <span class="nav-label" aria-hidden="true">Inspect</span>
+      <button class="nav" data-nav="logs" aria-controls="sec-logs">Logs</button>
+      <button class="nav" data-nav="audit" aria-controls="sec-audit">Audit</button>
+      <span class="nav-label" aria-hidden="true">Control</span>
+      <button class="nav" data-nav="terminal" aria-controls="sec-terminal">Terminal</button>
+      <button class="nav" data-nav="settings" aria-controls="sec-settings">Settings</button>
     </nav>
     <div class="side-foot">
       <div id="sStamp" class="mut"></div>
@@ -44,9 +47,9 @@
       <span class="chip hide-sm" title="core panic monitor"><span id="hPanic" class="dot on"></span>panic</span>
       <span class="chip" id="hRole" title="dashboard token tier">creator</span>
       <span class="spacer"></span>
-      <span class="chip inst" id="hInst" hidden data-act="instLocal" title="click to return to the local dashboard">viewing —</span>
-      <span class="chip" id="hApi">—</span>
-      <button id="btnRefresh" title="refresh now">↻</button>
+      <button type="button" class="chip inst" id="hInst" hidden data-act="instLocal" title="click to return to the local dashboard">viewing —</button>
+      <span class="chip" id="hApi" aria-live="polite">—</span>
+      <button id="btnRefresh" title="refresh now" aria-label="Refresh dashboard">↻</button>
     </header>
 
     <div id="tokBox" class="tokbox" hidden>
@@ -58,13 +61,21 @@
     <main id="content">
 
       <section id="sec-overview" class="sec active">
+        <header class="section-head">
+          <div><h1>Overview</h1><p>Live connection, fleet, messages and system health.</p></div>
+          <span class="section-kicker">ONYX UTILITY CORE</span>
+        </header>
         <div id="ovBody"></div>
       </section>
 
       <section id="sec-minis" class="sec">
+        <header class="section-head">
+          <div><h1>Onyx Minis</h1><p>Linked accounts, invites and watchdog status.</p></div>
+          <span class="section-kicker">Linked clients</span>
+        </header>
         <div class="toolbar">
-          <input id="tNum" placeholder="+49… target number" style="width:170px"/>
-          <input id="tText" placeholder="test msg text" style="flex:1;min-width:160px"/>
+          <input id="tNum" class="w-170" placeholder="+49… target number"/>
+          <input id="tText" class="field--grow" placeholder="test msg text"/>
           <button id="btnSend" class="primary">Send test msg</button>
           <span class="spacer"></span>
           <span class="mut">via</span>
@@ -74,10 +85,18 @@
       </section>
 
       <section id="sec-remote" class="sec">
+        <header class="section-head">
+          <div><h1>Remote control</h1><p>Runtime configuration, safe diagnosis and gated lifecycle actions.</p></div>
+          <span class="section-kicker">Main account</span>
+        </header>
         <div id="rcBody"></div>
       </section>
 
       <section id="sec-flags" class="sec">
+        <header class="section-head">
+          <div><h1>Flags</h1><p>Risk signals from the mini fleet and the main connection.</p></div>
+          <span class="section-kicker">Moderation feed</span>
+        </header>
         <div class="toolbar">
           <span class="chip">open <b id="flOpen">0</b></span>
           <span class="chip">today <b id="flToday">0</b></span>
@@ -94,37 +113,53 @@
       </section>
 
       <section id="sec-logs" class="sec">
+        <header class="section-head">
+          <div><h1>Logs</h1><p>Live tail of the process log. Nothing here is persisted by the dashboard.</p></div>
+          <span class="section-kicker">Stream</span>
+        </header>
         <div class="toolbar">
-          <input id="lgFilter" placeholder="filter…" style="width:180px"/>
+          <input id="lgFilter" class="w-180" placeholder="filter…"/>
           <button id="btnPause">❚❚ pause</button>
           <button id="btnClear">clear</button>
           <span id="lgLive" class="live" hidden>● live</span>
-          <span class="mut" id="lgStat"></span>
+          <span class="mut" id="lgStat" aria-live="polite"></span>
         </div>
         <div id="lgBody"><div class="log scroller" id="ltLogs"></div></div>
       </section>
 
       <section id="sec-audit" class="sec">
+        <header class="section-head">
+          <div><h1>Audit</h1><p>Recorded operator and remote-control actions.</p></div>
+          <span class="section-kicker">Append-only log</span>
+        </header>
         <div class="toolbar">
-          <input id="auFilter" placeholder="action filter…" style="width:200px"/>
+          <input id="auFilter" class="w-200" placeholder="action filter…"/>
           <button id="btnAudit" class="primary">refresh</button>
-          <span class="mut" id="auStat"></span>
+          <span class="mut" id="auStat" aria-live="polite"></span>
         </div>
         <div id="auBody"></div>
       </section>
 
       <section id="sec-terminal" class="sec">
+        <header class="section-head">
+          <div><h1>Terminal</h1><p>Direct console for diagnostic commands. Creator tier only.</p></div>
+          <span class="section-kicker">onyx&gt;</span>
+        </header>
         <div class="term">
           <div class="term-out" id="tmOut"><div class="log"><span class="prompt">onyx&gt;</span> type <b>help</b> and press Enter — or use the buttons below</div></div>
           <div class="term-in">
             <span class="prompt">onyx&gt;</span>
             <input id="tmIn" autocomplete="off" spellcheck="false" placeholder="status · minis · logs 20 · help"/>
-            <button id="tmDanger" class="danger" title="panic/reboot/shutdown guard">arm danger</button>
+            <button id="tmDanger" class="danger" title="panic/reboot/shutdown guard" aria-pressed="false">arm danger</button>
           </div>
         </div>
       </section>
 
       <section id="sec-settings" class="sec">
+        <header class="section-head">
+          <div><h1>Settings</h1><p>Bot mode, feature flags and global bans.</p></div>
+          <span class="section-kicker">Configuration</span>
+        </header>
         <div id="stBody"></div>
       </section>
 

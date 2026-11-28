@@ -40,6 +40,7 @@ function toast(html, cls) {
   if (!t) {
     t = document.createElement("div");
     t.id = "toast";
+    t.setAttribute("aria-live", "polite");
     document.body.appendChild(t);
   }
   t.innerHTML = html;
@@ -111,7 +112,12 @@ function renderHeader() {
   if (tmDanger) tmDanger.hidden = ROLE !== "creator";
   if (ROLE !== "creator" && active === "terminal") {
     active = "overview";
-    document.querySelectorAll(".nav").forEach((n) => n.classList.toggle("active", n.getAttribute("data-nav") === active));
+    document.querySelectorAll(".nav").forEach((n) => {
+      const isActive = n.getAttribute("data-nav") === active;
+      n.classList.toggle("active", isActive);
+      if (isActive) n.setAttribute("aria-current", "page");
+      else n.removeAttribute("aria-current");
+    });
     document.querySelectorAll(".sec").forEach((s) => s.classList.toggle("active", s.id === "sec-overview"));
   }
   const dot = $("#hMain");
@@ -135,7 +141,7 @@ function renderHeader() {
   }
 }
 
-function sparkline(values, color, w = 300, h = 60) {
+function sparkline(values, tone = "accent", w = 300, h = 60) {
   if (!values || !values.length) return '<svg viewBox="0 0 300 60"></svg>';
   if (values.length > 300) values = values.slice(-300);
   if (values.length === 1) values = [values[0], values[0]];
@@ -147,23 +153,23 @@ function sparkline(values, color, w = 300, h = 60) {
     .map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 3 - ((v - min) / span) * (h - 7)).toFixed(1)}`)
     .join(" ");
   const areaPts = `0,${h - 2} ${pts} ${w},${h - 2}`;
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-      <polygon points="${areaPts}" fill="${color}" fill-opacity="0.08"/>
-      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"/>
-      <circle cx="${w}" cy="${(h - 3 - ((last - min) / span) * (h - 7)).toFixed(1)}" r="2.2" fill="${color}"/>
-      <text x="${w - 4}" y="10" fill="${color}" font-size="10" font-family="monospace" text-anchor="end">${last}</text>
+  return `<svg class="spark tone-${tone}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <polygon class="spark-area" points="${areaPts}"/>
+      <polyline class="spark-line" points="${pts}"/>
+      <circle class="spark-dot" cx="${w}" cy="${(h - 3 - ((last - min) / span) * (h - 7)).toFixed(1)}" r="2.2"/>
+      <text class="spark-label" x="${w - 4}" y="10">${last}</text>
     </svg>`;
 }
 
 function bars(data) {
-  if (!data || !data.length) return '<div class="mini">no data yet</div>';
+  if (!data || !data.length) return '<div class="empty">no data yet</div>';
   const max = Math.max(...data.map((x) => x.open)) || 1;
   return data
     .slice(0, 7)
     .map((x) => {
       const pct = Math.max(2, Math.round((x.open / max) * 100));
       const cls = x.open ? "warn" : "ok";
-      return `<div class="bar-row"><span style="width:130px">${esc(x.rule)}</span>
+      return `<div class="bar-row"><span class="bar-label">${esc(x.rule)}</span>
         <div class="bar-track"><div class="bar-fill ${cls}" style="width:${pct}%"></div></div>
         <span class="mut">${x.open}/${x.total} open</span></div>`;
     })
@@ -214,16 +220,17 @@ function setAccess(id, okLabel, badLabel, isOk) {
   const el = $("#" + id);
   if (el) {
     el.textContent = isOk ? okLabel : badLabel;
-    el.style.color = isOk ? "var(--ok)" : "var(--warn)";
+    el.classList.toggle("ok-text", isOk);
+    el.classList.toggle("warn-text", !isOk);
   }
 }
 
 const ovCard = (k, valCell) => `<div class="card"><div class="k">${k}</div><div class="v">${valCell}</div></div>`;
 const numCell = (id) => `<span id="${id}" class="val">—</span><span class="delta" hidden></span>`;
 const txtCell = (id) => `<span id="${id}"></span>`;
-const ovGroup = (title, accent, gid, items) =>
-  `<div class="ov-panel" style="--acc-color:${accent}">
-     <div class="ov-head"><span class="ov-dot" style="background:${accent}"></span><span class="ov-title">${title}</span>
+const ovGroup = (title, tone, gid, items) =>
+  `<div class="panel ov-panel metric-group tone-${tone}">
+     <div class="ov-head"><span class="ov-dot"></span><span class="ov-title">${title}</span>
        <span class="spacer"></span><span class="ov-access" id="ov-g-${gid}">—</span></div>
      <div class="cards">${items}</div>
    </div>`;
@@ -259,25 +266,27 @@ function renderClock() {
 }
 
 const ovSkeleton = () =>
-  `<div class="fleet" id="fleetPanel"></div>
-   <div class="ov-clock">
-     <svg viewBox="0 0 100 100" aria-hidden="true">
-       <circle cx="50" cy="50" r="47" class="face"/>
-       ${OV_TICKS}
-       <g id="ovHr"><line x1="50" y1="50" x2="50" y2="28" class="hand hr"/></g>
-       <g id="ovMin"><line x1="50" y1="50" x2="50" y2="18" class="hand min"/></g>
-       <g id="ovSec"><line x1="50" y1="52" x2="50" y2="12" class="hand sec"/></g>
-       <circle cx="50" cy="50" r="1.6" class="pin"/>
-     </svg>
-     <div id="ovDigits">--:--:--</div>
-     <div class="ov-stamp"><span class="live-dot"></span><span class="mut2">live — auto-updates every second</span></div>
+  `<div class="ov-top">
+     <div class="fleet" id="fleetPanel"></div>
+     <div class="ov-clock">
+       <svg viewBox="0 0 100 100" aria-hidden="true">
+         <circle cx="50" cy="50" r="47" class="face"/>
+         ${OV_TICKS}
+         <g id="ovHr"><line x1="50" y1="50" x2="50" y2="28" class="hand hr"/></g>
+         <g id="ovMin"><line x1="50" y1="50" x2="50" y2="18" class="hand min"/></g>
+         <g id="ovSec"><line x1="50" y1="52" x2="50" y2="12" class="hand sec"/></g>
+         <circle cx="50" cy="50" r="1.6" class="pin"/>
+       </svg>
+       <div id="ovDigits">--:--:--</div>
+       <div class="ov-stamp"><span class="live-dot"></span><span class="mut2">live — auto-updates every second</span></div>
+     </div>
    </div>` +
-  ovGroup("MAIN", "#58a6ff", "main",
+  ovGroup("MAIN", "accent", "main",
     ovCard("status", txtCell("ov-status")) +
     ovCard("mode", txtCell("ov-mode")) +
     ovCard("uptime", txtCell("ov-uptime")) +
     ovCard("pid", txtCell("ov-pid"))) +
-  ovGroup("MESSAGING", "#3fb950", "msg",
+  ovGroup("MESSAGING", "good", "msg",
     ovCard("msgs in", numCell("ov-min")) +
     ovCard("msgs out", numCell("ov-mout")) +
     ovCard("send fails", numCell("ov-fails")) +
@@ -285,41 +294,41 @@ const ovSkeleton = () =>
     ovCard("last send", numCell("ov-lastsend")) +
     ovCard("commands", numCell("ov-cmds")) +
     ovCard("errors / min", numCell("ov-errm"))) +
-  ovGroup("SYSTEM", "#8b949e", "sys",
+  ovGroup("SYSTEM", "neutral", "sys",
     ovCard("bot cpu", numCell("ov-cpub")) +
     ovCard("host cpu", numCell("ov-cpuh")) +
     ovCard("ram", numCell("ov-ram")) +
     ovCard("rss", numCell("ov-rss")) +
     ovCard("heap", numCell("ov-heap")) +
     ovCard("disk free", numCell("ov-disk"))) +
-  ovGroup("MINIS", "#bc8cff", "minis",
+  ovGroup("MINIS", "violet", "minis",
     ovCard("linked", numCell("ov-minis-total")) +
     ovCard("online", numCell("ov-minis-on")) +
     ovCard("suspended", numCell("ov-minis-susp")) +
     ovCard("open flags", numCell("ov-minis-flags"))) +
-  ovGroup("ERRORS", "#f85149", "errs",
+  ovGroup("ERRORS", "bad", "errs",
     ovCard("core panic", txtCell("ov-panic")) +
     ovCard("errors / min", numCell("ov-errmin")) +
     ovCard("avg job", numCell("ov-avgjob")) +
     ovCard("msgs fails", numCell("ov-msgfails"))) +
   `<div class="charts" id="ovCharts"></div>
-   <div class="panel" style="margin-top:10px"><h2>Flags by rule (open)</h2><div class="bars" id="ovFlagsBars"></div></div>`;
+   <div class="panel mt-10"><h2>Flags by rule (open)</h2><div class="bars" id="ovFlagsBars"></div></div>`;
 
 function buildCharts(s) {
   const last = (f) => s.map((p) => p[f]);
-  const cap = (label, values, color, unit = "") => {
+  const cap = (label, values, tone, unit = "") => {
     const cur = values.length ? values[values.length - 1] : 0;
-    return `<div class="panel chart"><div class="cap"><span>${label}</span><span class="cur">${cur}${unit}</span></div>${sparkline(values, color)}</div>`;
+    return `<div class="panel chart"><div class="cap"><span>${label}</span><span class="cur">${cur}${unit}</span></div>${sparkline(values, tone)}</div>`;
   };
   return [
-    cap("CPU — bot", last("cpuPct"), "#58a6ff", "%"),
-    cap("CPU — host", last("hostCpuPct"), "#8b949e", "%"),
-    cap("RAM", last("mem"), "#3fb950", "%"),
-    cap("RSS", last("rss"), "#58a6ff", " MB"),
-    cap("heap", last("heap"), "#8b949e", " MB"),
-    cap("disk free", last("diskGb"), "#39c5cf", " GB"),
-    cap("errors / min", last("errorsMin"), "#f85149", ""),
-    cap("msg rate", last("rate"), "#a5d6ff", "/min"),
+    cap("CPU — bot", last("cpuPct"), "accent", "%"),
+    cap("CPU — host", last("hostCpuPct"), "neutral", "%"),
+    cap("RAM", last("mem"), "good", "%"),
+    cap("RSS", last("rss"), "accent", " MB"),
+    cap("heap", last("heap"), "neutral", " MB"),
+    cap("disk free", last("diskGb"), "info", " GB"),
+    cap("errors / min", last("errorsMin"), "bad", ""),
+    cap("msg rate", last("rate"), "soft", "/min"),
   ].join("");
 }
 
@@ -349,7 +358,7 @@ function fleetCard(p, key, isSelf) {
   ].filter(Boolean).join(" · ");
   const click = sel ? "" : ` data-act="fleetSwitch" data-name="${escAttr(key)}"`;
   return `<div class="fleet-card ${live ? "on" : "off"} ${sel ? "sel" : ""}"${click} title="${sel ? "" : "open this instance's dashboard"}">
-    <div class="fleet-name">${isSelf ? "● " : ""}${esc(p.name || "?")}<span class="dot ${live ? "on" : "off"}"></span></div>
+    <div class="fleet-name">${isSelf ? '<span class="fleet-self">local</span>' : ""}${esc(p.name || "?")}<span class="dot ${live ? "on" : "off"}"></span></div>
     <div class="fleet-line">${bits}</div>
   </div>`;
 }
@@ -365,7 +374,7 @@ function paintFleet() {
        <span class="mut2">all mains as one</span>
        <span class="spacer"></span>
        ${c.reachable ? `<span class="mini">${c.connected}/${c.reachable} online · ${c.minis} minis · ${c.minisOn} active</span>` : ""}
-       <button class="mini" data-act="fleetRefresh" title="refresh fleet">↻</button>
+       <button class="mini" data-act="fleetRefresh" title="refresh fleet">refresh</button>
      </div>
      <div class="fleet-grid">${fleetCard(FLEET.self, "", true)}${peerCards}</div>`;
 }
@@ -538,19 +547,19 @@ function renderMinis() {
 
   const invPanel = ROLE === "creator"
     ? `<div class="panel"><h2>Invite links <span class="mut">(self-service pairing — no #pair DM needed)</span></h2>
-      <div class="toolbar" style="margin-bottom:8px">
-        <input id="invLabel" placeholder="label (this invite is for?)" style="width:200px"/>
+      <div class="toolbar mb-8">
+        <input id="invLabel" class="w-200" placeholder="label (this invite is for?)"/>
         <button class="primary" data-act="inviteCreate">＋ create invite link</button>
         <span class="spacer"></span>
         <span class="mini mut">~24 h · revocable anytime · survives restarts</span>
-      </div>${INVITES.length ? invitesHtml() : '<div class="mini mut">no invite links yet — create one and share the URL; the person types their number and the pairing code appears right on the page.</div>'}</div>`
+      </div>${INVITES.length ? invitesHtml() : '<div class="empty">no invite links yet — create one and share the URL; the person types their number and the pairing code appears right on the page.</div>'}</div>`
     : "";
 
   $("#miBody").innerHTML =
     `<div class="panel"><h2>Onyx Minis (${minis.length})</h2>` +
     (minis.length
       ? `<table><tr><th>mini</th><th>status</th><th>score / threshold</th><th>flags</th><th>seen</th><th></th></tr>${rows}</table>`
-      : '<div class="mini">no Onyx Minis linked — use an invite link (below) or run #pair in a DM to add one.</div>') +
+      : '<div class="empty">no Onyx Minis linked — use an invite link (below) or run #pair in a DM to add one.</div>') +
     `</div>${invPanel}<div id="miDetail"></div>`;
 
   ensureInvites();
@@ -631,12 +640,12 @@ function renderMiniDetail() {
     })
     .join("");
   body.innerHTML =
-    `<div class="toolbar" style="margin-top:10px"><b>${esc(selMini)}</b>
+    `<div class="toolbar mt-10"><b>${esc(selMini)}</b>
       <span class="mut">${records.filter((r) => !r.resolved).length} open · ${records.length} total</span>
       <span class="spacer"></span>
       <button data-act="resolveall" data-num="${esc(selMini)}">resolve all open</button>
       <button onclick="document.querySelector('[data-nav=flags]').click()">flag feed</button>
-    </div>${recs || '<div class="mini">no flags for this mini.</div>'}`;
+    </div>${recs || '<div class="empty">no flags for this mini.</div>'}`;
 }
 
 function renderFlags() {
@@ -660,7 +669,7 @@ function renderFlags() {
     .filter((r) => (!qRule || r.rule === qRule) && (!qSev || r.severity === qSev) && (qRes === "" || String(r.resolved) === qRes))
     .map((r) => {
       const badge = r.resolved ? '<span class="badge resolved">resolved</span>' : `<span class="badge ${esc(r.severity)}">${esc(r.severity)}</span>`;
-      const scopeBadge = r.scope === "user" ? '<span class="badge" style="background:#3f3f46">user</span>' : '<span class="badge" style="background:#1c2b3e">mini</span>';
+      const scopeBadge = r.scope === "user" ? '<span class="badge scope-user">user</span>' : '<span class="badge scope-mini">mini</span>';
       const btn = r.resolved ? "" : `<button class="primary" data-act="resolve" data-num="${esc(r.number)}" data-id="${esc(r.id)}">resolve</button>`;
       return `<tr><td class="num">${fmtTime(r.ts)}</td><td class="num">${esc(r.number)}</td>
         <td>${scopeBadge}</td><td><b>${esc(r.rule)}</b></td><td>${badge} ${r.weight}</td><td>${esc(r.chatType)}</td>
@@ -680,11 +689,11 @@ function renderFlags() {
 
   $("#flBody").innerHTML =
     `<div class="panel"><h2>Flagged users (${openUsers.size})</h2>` +
-    (userRows || '<div class="mini">no open flags from regular users.</div>') +
+    (userRows || '<div class="empty">no open flags from regular users.</div>') +
     `</div>` +
     `<div class="panel"><h2>Flag records (${fl.totalRecords} total · ${fl.resolvedTotal} resolved · ${fl.byScope?.user ?? 0} user / ${fl.byScope?.mini ?? 0} mini)</h2>` +
     (rows ? `<table><tr><th>when</th><th>number</th><th>scope</th><th>rule</th><th>sev / w</th><th>type</th><th>text</th><th></th></tr>${rows}</table>`
-      : '<div class="mini">no flags match the filters.</div>') +
+      : '<div class="empty">no flags match the filters.</div>') +
     `</div>`;
 }
 
@@ -766,11 +775,13 @@ async function renderAudit() {
         <td class="mut">${esc(a.meta ? JSON.stringify(a.meta).slice(0, 60) : "")}</td></tr>`;
     })
     .join("");
+  const auStat = $("#auStat");
+  if (auStat) auStat.textContent = `${AU?.length ?? 0} entries`;
   $("#auBody").innerHTML =
     `<div class="panel"><h2>Audit trail (${AU?.length ?? 0})</h2>` +
     (rows
       ? `<table><tr><th>when</th><th>action</th><th>actor</th><th>target</th><th>chat</th><th>meta</th></tr>${rows}</table>`
-      : '<div class="mini">no audit entries.</div>') +
+      : '<div class="empty">no audit entries.</div>') +
     `</div>`;
 }
 
@@ -956,7 +967,7 @@ async function openMlPreview(key, name) {
   ov.hidden = false;
   const box = $("#mlPrevMedia");
   const t = $("#mlPrevMeta");
-  if (box) box.innerHTML = `<div class="mini mut" style="padding:18px">loading…</div>`;
+  if (box) box.innerHTML = '<div class="state state--loading w-full">loading…</div>';
   if (t) t.textContent = name || "";
   try {
     const med = await mlBlob(key);
@@ -971,7 +982,7 @@ async function openMlPreview(key, name) {
     if (t && nm) t.textContent = nm;
   } catch (err) {
     if (!ov || ov.hidden) return;
-    if (box) box.innerHTML = `<div class="mini mut" style="padding:18px">media unavailable (bytes are cleared on restart)</div>`;
+    if (box) box.innerHTML = '<div class="state state--error w-full">media unavailable (bytes are cleared on restart)</div>';
     if (t) t.textContent = "";
   }
 }
@@ -1006,7 +1017,7 @@ function mlHomeHtml() {
   };
   const ok = mk("group", "👥", "Groups", "chats");
   const dm = mk("dm", "💬", "Direct messages", "conversations");
-  const empty = groups.size ? "" : '<div class="mini mut">waiting for the first messages… (RAM only, cleared on restart)</div>';
+  const empty = groups.size ? "" : '<div class="empty">waiting for the first messages… (RAM only, cleared on restart)</div>';
   return `<div class="mlcards">${ok}${dm}</div>${empty}`;
 }
 
@@ -1033,13 +1044,13 @@ function mlListHtml() {
               </button>`;
             })
             .join("")
-        : '<div class="mini mut">no ' + (coll === "group" ? "group" : "dm") + ' activity in the log yet…</div>'
+        : '<div class="empty">no ' + (coll === "group" ? "group" : "dm") + ' activity in the log yet…</div>'
     }</div>`;
 }
 
 function mlMsgsHtml() {
   const rows = RMESS.filter((m) => msgKey(m) === ML.jid);
-  if (!rows.length) return '<div class="mini mut">that conversation left the log window…</div>';
+  if (!rows.length) return '<div class="empty">that conversation left the log window…</div>';
   const m0 = rows[0];
   const sess = m0.session && m0.session !== "main" ? `<span class="mlrow-sess">${esc(m0.session)}</span>` : "";
   const num = (m0.jid || m0.number || "").split("@")[0];
@@ -1115,42 +1126,42 @@ function renderRemote() {
   const mlH = prevScroll ? prevScroll.scrollHeight : 0;
 
   const queueBtn = q.paused
-    ? `<button data-rc="queue" title="resume media/job queue">▶ resume queue</button>`
-    : `<button data-rc="queue" title="pause media/job queue (soft suspend for the main)">⏸ pause queue</button>`;
+    ? `<button data-rc="queue" title="resume media/job queue">resume queue</button>`
+    : `<button data-rc="queue" title="pause media/job queue (soft suspend for the main)">pause queue</button>`;
   const maintBtn = features.maintenance
-    ? `<button data-rc="maintenance" class="danger" title="maintenance blocks all non-owner commands">🛡 maintenance ON — toggle off</button>`
-    : `<button data-rc="maintenance" title="maintenance blocks all non-owner commands">🛡 toggle maintenance</button>`;
+    ? `<button data-rc="maintenance" class="danger" title="maintenance blocks all non-owner commands">maintenance ON — toggle off</button>`
+    : `<button data-rc="maintenance" title="maintenance blocks all non-owner commands">toggle maintenance</button>`;
   const swBtn = m.systemWatch?.enabled
-    ? `<button data-rc="syswatch" data-v="0" title="host CPU/RAM/disk monitor (every ${m.systemWatch?.intervalMs ?? "?"}ms)">⏸ stop system watch</button>`
-    : `<button data-rc="syswatch" data-v="1" title="host CPU/RAM/disk monitor">▶ start system watch</button>`;
+    ? `<button data-rc="syswatch" data-v="0" title="host CPU/RAM/disk monitor (every ${m.systemWatch?.intervalMs ?? "?"}ms)">stop system watch</button>`
+    : `<button data-rc="syswatch" data-v="1" title="host CPU/RAM/disk monitor">start system watch</button>`;
 
   const creatorPower = creator
-    ? `<button data-rc="reboot" class="danger" title="pm2 restart — brings the bot back with --update-env">♻️ reboot</button>
-      <button data-rc="shutdown" class="danger" title="pm2 stop — requires a manual pm2 start to bring back">⛔ shutdown</button>
-      <button data-rc="gitsys" title="git pull --ff-only + npm install + restart">⬆️ git update</button>
-      <button data-rc="panictest" class="danger" title="trigger the core panic (test) — forces a pm2 stop">💥 panic test</button>`
+    ? `<button data-rc="reboot" class="danger" title="pm2 restart — brings the bot back with --update-env">reboot</button>
+      <button data-rc="shutdown" class="danger" title="pm2 stop — requires a manual pm2 start to bring back">shutdown</button>
+      <button data-rc="gitsys" title="git pull --ff-only + npm install + restart">git update</button>
+      <button data-rc="panictest" class="danger" title="trigger the core panic (test) — forces a pm2 stop">panic test</button>`
     : "";
 
   const relinkBtn = creator
-    ? `<button data-rc="relink" class="danger" title="wipes the MAIN auth state and shows a fresh QR — you must re-link">📵 force re-link</button>`
+    ? `<button data-rc="relink" class="danger" title="wipes the MAIN auth state and shows a fresh QR — you must re-link">force re-link</button>`
     : "";
 
   const roleHtml = creator
     ? `<div class="toggle-row"><span>owners (${roles.owners.length})</span><span class="spacer"></span><span class="mini">${esc(roles.owners.join(", ") || "none")}</span></div>
       <div class="toggle-row"><span>creators (${roles.creators.length})</span><span class="spacer"></span><span class="mini">${esc(roles.creators.join(", ") || "none")}</span></div>
-      <div class="toolbar" style="margin-top:8px">
-        <input id="rcRoleNum" placeholder="4915… number" style="width:150px"/>
+      <div class="toolbar mt-8">
+        <input id="rcRoleNum" class="field--num" placeholder="4915… number"/>
         <select id="rcRoleSel"><option value="owner">owner</option><option value="creator">creator</option></select>
         <button data-rc="roleadd">add</button>
         <button data-rc="rolerm" class="danger">remove</button>
       </div>
-      <div class="mini mut" style="margin-top:6px">Runtime role lists — the friend will live in <b>owner</b>, you in <b>creator</b>. These override who the bot trusts in-chat too.</div>`
+      <div class="note mt-6">Runtime role lists — the friend will live in <b>owner</b>, you in <b>creator</b>. These override who the bot trusts in-chat too.</div>`
     : "";
 
   const pairNote = LAST_PAIR
     ? LAST_PAIR.code
-      ? `<div class="mini" style="margin-top:6px">🔑 Pairing code for <b>${esc(LAST_PAIR.num)}</b>: <code class="paircode">${esc(LAST_PAIR.code)}</code> — enter it once on that device (lasts the link session).</div>`
-      : `<div class="mini err" style="margin-top:6px">✘ pair failed for ${esc(LAST_PAIR.num)}: ${esc(LAST_PAIR.error)}</div>`
+      ? `<div class="note mt-6">Pairing code for <b>${esc(LAST_PAIR.num)}</b>: <code class="paircode">${esc(LAST_PAIR.code)}</code> — enter it once on that device (lasts the link session).</div>`
+      : `<div class="note err mt-6">Pair failed for ${esc(LAST_PAIR.num)}: ${esc(LAST_PAIR.error)}</div>`
     : "";
 
   const rcRows =
@@ -1165,7 +1176,7 @@ function renderRemote() {
         <td><div class="score-wrap"><div class="score-bar"><div class="score-fill ${fillCls}" style="width:${pct}%"></div></div>${a.score}/${thr.lock ?? "?"}</div></td>
         <td>${a.openFlags ?? 0}</td><td class="row-actions">${clearBtn}</td></tr>`;
     }).join("") ||
-    '<tr><td colspan="4" class="mini">no remote-control activity tracked (rc monitor ' + (rc && rc.enabled !== false ? "on" : "off") + ").</td></tr>";
+    '<tr><td colspan="4"><div class="empty">no remote-control activity tracked (rc monitor ' + (rc && rc.enabled !== false ? "on" : "off") + ").</div></td></tr>";
 
   const userRows =
     (D?.userFlags || []).map((u) =>
@@ -1173,7 +1184,7 @@ function renderRemote() {
         <td><div class="score-wrap"><div class="score-bar"><div class="${(u.score >= u.ban ? "score-fill dang" : "score-fill warnv")}" style="width:${u.ban ? Math.min(100, (u.score / u.ban) * 100) : 0}%"></div></div>${u.score}/${u.ban}</div></td>
         <td class="row-actions"><button data-rc="userresolve" data-num="${esc(u.number)}">resolve</button></td></tr>`
     ).join("") ||
-    '<tr><td colspan="4" class="mini">no flagged users on the main connection.</td></tr>';
+    '<tr><td colspan="4"><div class="empty">no flagged users on the main connection.</div></td></tr>';
 
   const modePills = ["public", "private", "inbox", "group"]
     .map((mm) => `<button data-rc="mode" data-mode="${mm}" class="${m.mode === mm ? "active-mode" : ""}">${mm}</button>`)
@@ -1208,25 +1219,25 @@ function renderRemote() {
         <div class="toggle-row"><span>queue</span><span class="spacer"></span><span>${q.pending ?? 0} pending${q.active ? " · " + q.active + " active" : ""}${q.paused ? ' <span class="warn-text">paused</span>' : ""}</span></div>
         <div class="toggle-row"><span>uptime</span><span class="spacer"></span><span class="mini">${fmtUp(m.uptimeSec)} · ws ${m.wsReady ?? "?"}</span></div>
         <div class="toggle-row"><span>user</span><span class="spacer"></span><code class="mini">${esc(m.user || "—")}</code></div>
-        <div class="toolbar" style="margin-top:10px">
-          <button data-rc="reconnect" class="danger" title="respawn the main WhatsApp socket in place (keeps DB/BotKV)">🔄 reconnect session</button>
+        <div class="toolbar mt-10">
+          <button data-rc="reconnect" class="danger" title="respawn the main WhatsApp socket in place (keeps DB/BotKV)">reconnect session</button>
           ${relinkBtn}
         </div>
-        <div class="toolbar" style="margin-top:6px">
-          <input id="rcPairNum" placeholder="+49… mini number" style="width:150px"/>
-          <button data-rc="pair" title="request a WhatsApp pairing code for a new Onyx Mini">🔑 pair code</button>
+        <div class="toolbar mt-6">
+          <input id="rcPairNum" class="field--num" placeholder="+49… mini number"/>
+          <button data-rc="pair" title="request a WhatsApp pairing code for a new Onyx Mini">pair code</button>
         </div>
         ${pairNote}
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Send a message as the bot <span class="mut">(main account — your identity)</span></h2>
-        <div class="mini mut" style="margin-bottom:8px">Any kind of chat: DMs, groups, communities + broadcast lists all appear — the full group list is synced from the account (↻ to resync).</div>
+      <div class="panel panel--wide"><h2>Send a message as the bot <span class="mut">(main account — your identity)</span></h2>
+        <div class="note mb-8">Any kind of chat: DMs, groups, communities + broadcast lists all appear — the full group list is synced from the account (refresh to resync).</div>
         <div class="composer">
           <div class="composer-chats">
-            <span class="mut" style="font-size:11px">recent chats — pick one</span>
+            <span class="mut text-xs">recent chats — pick one</span>
             <select id="rcChatSel" size="6">${chatOpts}</select>
-            <div class="toolbar" style="margin-top:4px">
-              <button data-rc="refreshchats" title="reload the recent-chat list">↻</button>
+            <div class="toolbar mt-4">
+              <button data-rc="refreshchats" title="reload the recent-chat list">refresh</button>
               <span class="mini mut" id="rcChatCount"></span>
             </div>
           </div>
@@ -1235,18 +1246,18 @@ function renderRemote() {
             <div class="toolbar">
               <select id="rcMsgVia"><option value="">via main (your bot)</option>${viaOpts}</select>
               <span class="spacer"></span>
-              <button data-rc="sendchat" class="primary">📤 send as bot</button>
+              <button data-rc="sendchat" class="primary">send as bot</button>
             </div>
             <div id="rcMsgHint" class="mini"></div>
           </div>
         </div>
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Recent messages <span class="mut">(grouped by chat · temporal · RAM only · never stored — cleared on restart)</span></h2>
+      <div class="panel panel--wide"><h2>Recent messages <span class="mut">(grouped by chat · temporal · RAM only · never stored — cleared on restart)</span></h2>
         <div class="msglog-toolbar">
           <span class="mini mut" id="rcLogCount"></span>
           <span class="spacer"></span>
-          <button data-rc="refreshlogs" class="mini" title="reload the temporal log">↻</button>
+          <button data-rc="refreshlogs" class="mini" title="reload the temporal log">refresh</button>
         </div>
         <div class="msglog">${logRowsHtml()}</div>
       </div>
@@ -1258,41 +1269,42 @@ function renderRemote() {
           ? `<div class="toggle-row"><span>system watch</span><span class="spacer"></span><span class="mini">${m.systemWatch.enabled ? "running" : "stopped"} · cpu>${m.systemWatch.cpuWarn ?? "?"}% warn / ${m.systemWatch.hostCpuWarn ?? "?"}% host</span></div>${swBtn}`
           : ""}
         <div class="toggle-row"><span>host</span><span class="spacer"></span><span class="mini">CPU ${host.hostCpuPct ?? "?"}% · RAM ${host.mem?.usedPct ?? "?"}% · disk ${host.disk?.freeMb ? Math.round(host.disk.freeMb / 1024) + "GB free" : "?"}</span></div>
-        <div class="toolbar" style="margin-top:10px">
-          <button data-rc="backup" title="snapshot the database (+ optional auth) to ./backups/">🗄 backup now</button>
-          ${creatorPower}
+        <div class="toolbar mt-10">
+          <button data-rc="backup" title="snapshot the database (+ optional auth) to ./backups/">backup now</button>
         </div>
-        ${creator ? `<div class="mini mut" style="margin-top:8px">reboot / shutdown / git update / panic test are creator-only and always audited + confirmed.</div>` : ""}
+        ${creator
+          ? `<div class="danger-zone"><span class="zone-label">Creator-only actions</span><div class="toolbar mb-0">${creatorPower}</div><div class="note mt-6">Every action is audited and asks for confirmation.</div></div>`
+          : ""}
       </div>
 
       <div class="panel"><h2>Runtime config</h2>
-        <div class="mode-pills" style="margin-bottom:8px">${modePills}</div>
-        <div class="toggle-row"><span>prefix</span><span class="spacer"></span><input id="rcPrefix" value="${esc(cfg.prefix ?? "!")}" style="width:70px"/><button data-rc="cfgprefix">set</button></div>
-        <div class="toggle-row"><span>botname</span><span class="spacer"></span><input id="rcBotname" value="${esc(cfg.botname ?? "")}" style="flex:1"/><button data-rc="cfgbot">set</button></div>
+        <div class="mode-pills mb-8">${modePills}</div>
+        <div class="toggle-row"><span>prefix</span><span class="spacer"></span><input id="rcPrefix" class="w-70" value="${esc(cfg.prefix ?? "!")}"/><button data-rc="cfgprefix">set</button></div>
+        <div class="toggle-row"><span>botname</span><span class="spacer"></span><input id="rcBotname" class="flex-1" value="${esc(cfg.botname ?? "")}"/><button data-rc="cfgbot">set</button></div>
         <div class="toggle-row"><span>lang</span><span class="spacer"></span>
           <select id="rcLang"><option ${(cfg.lang || "en") === "en" ? "selected" : ""}>en</option><option ${cfg.lang === "de" ? "selected" : ""}>de</option></select>
           <button data-rc="cfglang">set</button></div>
         <div class="toggle-row"><span>maintenance</span><span class="spacer"></span>${maintBtn}</div>
         <div class="toggle-row"><span>queue</span><span class="spacer"></span>${queueBtn}</div>
-        <div style="margin-top:10px"><p class="mut" style="font-size:12px">Policies</p>${polRows}</div>
+        <div class="mt-10"><p class="mut text-sm">Policies</p>${polRows}</div>
       </div>
 
       <div class="panel"><h2>Identity &amp; roles <span class="mut">(creator)</span></h2>
         ${roleHtml}
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Remote-control watchdog <span class="mut">(rc monitor ${rc && rc.enabled !== false ? "on" : "off"} · warn ${rc?.thresholds?.warn ?? "?"} · lock ${rc?.thresholds?.lock ?? "?"} · retention ${rc?.retentionDays ?? 30} d)</span></h2>
+      <div class="panel panel--wide"><h2>Remote-control watchdog <span class="mut">(rc monitor ${rc && rc.enabled !== false ? "on" : "off"} · warn ${rc?.thresholds?.warn ?? "?"} · lock ${rc?.thresholds?.lock ?? "?"} · retention ${rc?.retentionDays ?? 30} d)</span></h2>
         ${rc?.actors?.length
           ? `<table><tr><th>actor</th><th>score / lock</th><th>flags</th><th></th></tr>${rcRows}</table>`
-          : `<div class="mini">no remote-control activity yet. Operator actions are scored here; warn then lock like a mini being suspended.</div>`}
+          : `<div class="empty">no remote-control activity yet. Operator actions are scored here; warn then lock like a mini being suspended.</div>`}
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Flagged users on main <span class="mut">(${D?.userFlags?.length ?? 0})</span></h2>
+      <div class="panel panel--wide"><h2>Flagged users on main <span class="mut">(${D?.userFlags?.length ?? 0})</span></h2>
         <div class="toolbar"><span class="spacer"></span><button data-rc="clearusers" title="resolve all open user flags on the main connection">resolve all</button></div>
         <table><tr><th>user</th><th>open</th><th>score / ban</th><th></th></tr>${userRows}</table>
       </div>
     </div>
-    <div class="panel" style="margin-top:12px"><div class="mini mut">Every action above is audited. Danger-sensitive controls ask for a confirm (armed server-side, 90 s on the operator tier). Operator actions are scored by the rc monitor; too many risky actions in 5 min → warn, then a 10 min lockout. Watched. 👀</div></div>`;
+    <div class="panel mt-12"><div class="note">Every action above is audited. Danger-sensitive controls ask for a confirm (armed server-side, 90 s on the operator tier). Operator actions are scored by the rc monitor; too many risky actions in 5 min → warn, then a 10 min lockout.</div></div>`;
 
   const pairNum = $("#rcPairNum");
   if (pairNum && LAST_PAIR?.code) pairNum.value = "";
@@ -1476,18 +1488,18 @@ function renderSettings() {
     .join("");
   const bansRows = bans.length
     ? bans.map((b) => `<div class="toggle-row"><span>${esc(b)}</span><span class="spacer"></span><button class="danger" data-act="banrm" data-num="${esc(b)}">unban</button></div>`).join("")
-    : '<div class="mini">no banned numbers.</div>';
+    : '<div class="empty">no banned numbers.</div>';
 
   $("#stBody").innerHTML =
     `<div class="settings-grid">
       <div class="panel"><h2>Bot mode</h2>
-        <p class="mut" style="font-size:12px">public: everyone · private: owner/sudo only · inbox: groups blocked · group: DM blocked</p>
+        <p class="mut text-sm">public: everyone · private: owner/sudo only · inbox: groups blocked · group: DM blocked</p>
         <div class="mode-pills">${pills}</div>
       </div>
       <div class="panel"><h2>Feature flags</h2>${flagsHtml}</div>
       <div class="panel"><h2>Global bans</h2>
-        <textarea id="banNum" rows="5" placeholder="one number per line — or space / comma separated&#10;e.g.&#10;+49 155 …&#10;49155…" style="width:100%;box-sizing:border-box"></textarea>
-        <div class="toolbar" style="margin:8px 0 8px 0">
+        <textarea id="banNum" class="ban-input" rows="5" placeholder="one number per line — or space / comma separated&#10;e.g.&#10;+49 155 …&#10;49155…"></textarea>
+        <div class="toolbar my-8">
           <button class="danger" data-act="banadd">ban all</button>
           <span id="banHint" class="mini"></span>
         </div><div class="bans-list" id="bansList">${bansRows}</div>
@@ -1656,8 +1668,9 @@ navBackdrop?.addEventListener("click", () => setNavOpen(false));
 
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    closeMlPreview();
-    setNavOpen(false);
+    const preview = $("#mlPreview");
+    if (preview && !preview.hidden) closeMlPreview();
+    else setNavOpen(false);
   }
 });
 
@@ -1667,7 +1680,12 @@ document.querySelector("#nav").addEventListener("click", (e) => {
   setNavOpen(false);
   if (!D) return;
   active = btn.getAttribute("data-nav");
-  document.querySelectorAll(".nav").forEach((n) => n.classList.toggle("active", n === btn));
+  document.querySelectorAll(".nav").forEach((n) => {
+    const isActive = n === btn;
+    n.classList.toggle("active", isActive);
+    if (isActive) n.setAttribute("aria-current", "page");
+    else n.removeAttribute("aria-current");
+  });
   document.querySelectorAll(".sec").forEach((s) => s.classList.toggle("active", s.id === "sec-" + active));
   if (active === "audit") renderAudit();
   else if (active === "logs") renderLogs();
@@ -1748,8 +1766,10 @@ tmIn.addEventListener("keydown", (e) => {
 });
 $("#tmDanger").addEventListener("click", () => {
   dangerArmed = !dangerArmed;
-  $("#tmDanger").textContent = dangerArmed ? "⚠ danger armed" : "arm danger";
-  $("#tmDanger").classList.toggle("armed", dangerArmed);
+  const el = $("#tmDanger");
+  el.textContent = dangerArmed ? "danger armed" : "arm danger";
+  el.classList.toggle("armed", dangerArmed);
+  el.setAttribute("aria-pressed", String(dangerArmed));
 });
 
 let booted = false;
