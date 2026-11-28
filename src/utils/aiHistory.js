@@ -6,6 +6,7 @@ import { kvGet, kvSet, kvDel, withKvLock } from "../database/botKv.js";
 
 const HIST_PREFIX = "aihist:";
 const HIST_LIMIT = 20;
+export const AI_HISTORY_MAX_CHARS = 2000;
 const SYSTEM_KEY = "ai_system_prompt";
 const CHATBOT_KEY = "chatbot_enabled";
 const USERS_KEY = "chatbot_users";
@@ -50,6 +51,27 @@ export async function isAiMessage(id) {
 
 export async function getHistory(sender) {
   return (await getFullHistory(sender)).slice(-HIST_LIMIT);
+}
+
+export function fitHistoryToBudget(history, maxChars = AI_HISTORY_MAX_CHARS) {
+  const requested = Number(maxChars);
+  const limit = Number.isFinite(requested) && requested > 0
+    ? Math.floor(requested)
+    : AI_HISTORY_MAX_CHARS;
+  const kept = [];
+  let used = 0;
+  for (let i = history.length - 1; i >= 0; i -= 1) {
+    const msg = history[i];
+    const len = typeof msg?.content === "string" ? msg.content.length : 0;
+    if (used + len > limit) continue;
+    used += len;
+    kept.unshift(msg);
+  }
+  return kept;
+}
+
+export async function getHistoryForPrompt(sender, maxChars) {
+  return fitHistoryToBudget(await getHistory(sender), maxChars);
 }
 
 export async function getFullHistory(sender) {

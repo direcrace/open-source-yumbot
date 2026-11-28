@@ -180,6 +180,24 @@ test("privileged commands skip when configured", async () => {
   assert.equal(conn.calls.length, 0);
 });
 
+test("privileged commands get one typing indicator with the default config", async () => {
+  override = { ...override, skipPrivileged: false };
+  invalidateResponsePaceConfig();
+  const conn = fakeConn();
+  const pace = await prepareResponsePacing({
+    message: groupMessage(),
+    name: "testcmd",
+    privileged: true,
+  });
+  await pace.run(conn, async () => "ok");
+  assert.deepEqual(
+    conn.calls.map((call) => call[0]),
+    ["composing", "paused"]
+  );
+  override = { ...override, skipPrivileged: true };
+  invalidateResponsePaceConfig();
+});
+
 test("replaceAck comes from config and status stays aggregate", async () => {
   override = { ...override, replaceAck: true };
   invalidateResponsePaceConfig();
@@ -210,6 +228,14 @@ test("eligibility helper reflects skip list and privilege", async () => {
     await isResponsePacingEligible({ message, name: "testcmd", privileged: true }),
     false
   );
+  override = { ...override, skipPrivileged: false };
+  invalidateResponsePaceConfig();
+  assert.equal(
+    await isResponsePacingEligible({ message, name: "testcmd", privileged: true }),
+    true
+  );
+  override = { ...override, skipPrivileged: true };
+  invalidateResponsePaceConfig();
 });
 
 function guardConn() {

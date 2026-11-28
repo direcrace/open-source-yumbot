@@ -4,7 +4,7 @@ import { command, findCommand } from "../plugins.js";
 import { reply, replyOk, replyFail, getCommandArgs, withTyping, tr } from "../utils/message.js";
 import { BOT_INFO, getPrefix } from "../config/constants.js";
 import {
-  getHistory,
+  getHistoryForPrompt,
   addMessage,
   clearHistory,
   getSystemPrompt,
@@ -104,7 +104,7 @@ command(
       const text = getCommandArgs(message.body, "chat") || message.quoted?.text || "";
       if (!text) { await replyFail(conn, message, await tr(`Usage: \`${BOT_INFO.PREFIX}chat <text>\``, `Benutzung: \`${BOT_INFO.PREFIX}chat <text>\``)); return; }
       try {
-        const history = await getHistory(message.sender);
+        const history = await getHistoryForPrompt(message.sender);
         const sys = await getSystemPrompt();
         const msgs = [];
         if (sys) msgs.push({ role: "system", content: sys });
@@ -224,7 +224,7 @@ export async function handleChatbotReply({ message, conn }) {
       if (!allowed && !privileged) return;
     }
 
-    const history = await getHistory(sender);
+    const history = await getHistoryForPrompt(sender);
     const sys = await getSystemPrompt();
     const msgs = [];
     if (sys) msgs.push({ role: "system", content: sys });

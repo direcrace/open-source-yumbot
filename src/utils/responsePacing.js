@@ -18,7 +18,7 @@ const DEFAULTS = {
     "session",
     "sessions",
   ],
-  skipPrivileged: true,
+  skipPrivileged: false,
   groups: true,
   dms: true,
   replaceAck: false,
