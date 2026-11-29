@@ -54,6 +54,7 @@ This changelog documents **everything that is different in `onyx-core`** compare
 - Dashboard operations expansion: four new read-only sections (Health, Storage, Consent, Inbox) plus a log-level filter. New authenticated `GET /api/ops` (15 s cache, fleet-proxyable) serves BotKV/media/backup health, legal hashes with consent counts and masked queue summaries; approvals, tickets and ban votes stay read-only. Response pacing, cooldown and AI call/error counters are now visible in Runtime health; no prompt or message text is exposed.
 - Log backfill now replays every `logs.tail` entry before raising the SSE dedupe watermark, so the level/text filter sees the full recent tail instead of only its newest line.
 - New `test/dashboardOps.test.mjs` guards the panel contracts, ops endpoint and masked payload. No new packages, assets or fonts; legal hashes are untouched.
+- Dashboard visual polish: token-driven depth only — layered page/rail/panel/card gradients, inset highlights and softer elevation on panels, cards, table headers, controls and the fleet/clock surfaces; stronger section titles and a compact kicker chip. The topbar wraps instead of overflowing on narrow desktop widths. No new colors, assets, fonts, packages or DOM/JS hooks; design-system, mobile-drawer and ops-panel tests stay green.
 
 ---
 
