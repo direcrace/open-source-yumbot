@@ -7,11 +7,48 @@ This changelog documents **everything that is different in `onyx-core`** compare
 |                      | X-Asena                                   | Onyx Core                                                                                         |
 | -------------------- | ----------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | package name         | `x-asena`                                 | `onyx-utility-core`                                                                               |
-| version              | `4.0.0`                                   | `5.0.4`                                                                                           |
+| version              | `4.0.0`                                   | `5.0.5`                                                                                           |
 | description          | Open Source WhatsApp Bot (Baileys ^7.x.x) | "YumBot - WhatsApp Bot Using Baileys 7.x.x with LM Studio AI integration AND groq API" |
 | bot name             | `X-Asena`                                 | `YumBot` (runtime-changeable)                                                          |
 | default sticker pack | `X-Asena`                                 | `Onyx`                                                                                            |
 | languages            | `en` / `id` / `hi`                        | `en` / `de`                                                                                       |
+
+---
+
+## Unreleased — A32 patches
+
+- `#whoami` now has the alias `#me`. The command registry supports generic aliases; aliases share the command's access rules and do not add extra menu entries.
+- Reactions (`#yeet`, `#hug`, `#cry`, …) now send nekos.best GIFs as animated GIFs via Baileys `video`/`gif` instead of static first frames.
+- Shared target resolution (`src/utils/targets.js`) for `#setrank`, `#rank`, `#role set`, `#sudo`, `#setowner`, `#setcreator` and `#whois`: accepts `+`-prefixed and spaced phone numbers, mentions and replies, and maps `@lid` identities to real phone numbers before storing anything. Unmappable LIDs are rejected rather than stored as bogus numbers.
+- `#whois` now shows the profile of the person you reply to. Staff lookups no longer fall back to the sender's display name.
+- `#todo del 1,2,3` (and `#devtodo del 1,2,3`) remove multiple items at once, deduplicated and safe against shifting indices.
+- New `#devtodo`: shared staff to-do list (`admin`/`mod`/`owner`) with author + date, 200-item and 500-character caps, serialized writes and audit logging. Personal `#todo` is unchanged.
+- Tests: 16 new mocked cases covering aliases, target resolution (including LID mapping), multi-delete and shared-list storage.
+
+## Unreleased — community bot release
+
+- Modular free image resolver: moved Pinterest/Openverse/Commons retrieval out of `src/plugins/search.js` into `src/modules/imageResolver/` with pluggable providers, streamed size caps, magic-byte MIME validation, SSRF/redirect host checks and hard timeouts. `#img` now also accepts direct and Pinterest image URLs. Pinterest CAPTCHA/login walls fail gracefully (`SOURCE_BLOCKED`/`AUTH_REQUIRED`) with no bypass, no retries against the blocked source and no new dependencies or costs. Openverse/Commons `401`/`403`/`429` now map to the same clear error codes, and blocked search providers get a 10-minute cooldown (`PROVIDER_BLOCK_COOLDOWN_MS`) so hosting-IP 403s fall straight through to the next free source. Full docs in `IMAGE-RESOLVER.md`; mocked test suite covers all error codes and the WhatsApp send path.
+- Fixed `#setrank` crash (`ReferenceError: setRank is not defined`): the dynamic import removed during the rank-output rewrite was never added back to the static imports. Rank changes persist again.
+- Version bumped to `5.0.5` across package, runtime banner, dashboard and docs — also serves as a visible `#version` marker to verify `#update` pulls successfully on panel installs.
+- Full ToS/Privacy rewrite for community use: mandatory registration, version-hashed re-acceptance, plaintext audit/message/raw log levels, no media download for logs, reports/tickets and leaderboard disclosures.
+- `#register <Name> accept` can now renew outdated consent without unregistering or hitting the 30-day cooldown; the command gate blocks stale consents until renewed.
+- New community plugin: `#ticket` / `#support`, `#report`, `#mytickets`, `#closeticket`, `#leaderboard`, `#mystats`, `#resetstats`.
+- Owner/sudo configuration: `#setsupportgroup` (in-group or with `<group-jid>`, plus `status`) and `#setticketdelivery group|dm|both|off`.
+- Ticket replies: `#answer <text>` in the support group, used as a reply to the ticket message, sends the answer to the reporter and reposts it in the support group with the original ticket content and the responder's registered name.
+- Per-number activity counters in BotKV (`community:stats`) and persisted tickets (`community:tickets`); no message text is stored for stats.
+- New TEAM menu/category: `#team`, `#teamlist`, `#teamstatus`, `#teamset` with rank hierarchy display, registered-name team list and rank-ceiling protection for co-owners.
+- Rank hierarchy corrected: `admin` now outranks `mod`. `#whoami` resolves the community rank live, and `#setrank` / `#rank` show registered names instead of raw JIDs/numbers.
+- Member progression: XP/levels (`#level`) with cosmetic titles `Newcomer → Member → Regular → Veteran → Legend`, shown in `#mystats`, `#leaderboard`, `#rank` and `#whoami`. `#whois` is self-service or Mod+ (audit-logged, no bare numbers for staff results).
+- `#img` now falls back Pinterest → Openverse → Wikimedia Commons when Pinterest serves captchas on VPS IPs; captions credit source and license. `#anime` falls back to AniList; reactions moved from dead waifu.pics to nekos.best; `#fetch` reports the real network cause.
+- AI replies to the bot's own AI messages continue the conversation even with chatbot mode off, with visible errors instead of silent catches. Only replies to **remembered AI answers** bypass that gate — ordinary replies to other bot messages no longer trigger the AI while `#chatbot off`. `#chatbot status` shows the current state without toggling it.
+- Aliases `#tos` / `#dsgvo`; ToS/Privacy updated with the Impressum (WhatsApp +49 15679 830332, Meros.Basement@gmx.net, postal address on request).
+- Update fix: `#update` and the web `git.update` action now pull with an explicit remote/branch (`git pull --ff-only origin <branch>`) and restore upstream tracking, so panel clones without tracking no longer fail with "There is no tracking information for the current branch".
+- Panel dashboard access: `startAdminHttp()` now prefers the injected `SERVER_PORT` over `ADMIN_HTTP_PORT` and binds `0.0.0.0` in panel mode (configurable via `ADMIN_HTTP_HOST`), fixing the proxy error "got nothing back on its port". `#control` shows the effective bind; fleet peers map `0.0.0.0` to localhost. New `DASHBOARD-TUNNEL.md` walkthrough covers the panel proxy, cloudflared quick tunnels and troubleshooting.
+- Global outgoing message footer: every bot text message and media caption ends with `YumBot | Built on Onyx`; reactions, polls and other non-text payloads are untouched, and the wrapper is idempotent across reconnects/sub-sessions.
+- Ticket categories and routing: `#setticketroute <category> here|<jid>|clear` plus `[category] subject | body` syntax; `#answer` also works in routed category groups.
+- Ticket SLA: `#setsla <minutes|off>` (default 360 min via `TICKET_SLA_MINUTES`, 5-minute checks via `TICKET_SLA_INTERVAL_MS`) sends one-shot reminders to the responsible support/category group and persists `slaNotifiedAt` for restart-safe deduplication.
+- Karma/badges: `#thanks @user` (24 h cooldown, 8 helpful XP), `#tophelpers`, `#badges`; earned badges appear in `#level`, `#mystats` and `#whois`.
+- Self-service data rights: `#mydata` exports stored data as a private JSON document, `#mydata delete` / `#forgetme` delete it, `#forgetai` clears AI history only. Registration/consent proof and append-only audit logs stay intact by design.
 
 ---
 

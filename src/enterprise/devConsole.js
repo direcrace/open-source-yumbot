@@ -1,6 +1,5 @@
 
 
-import { exec } from "child_process";
 import { BOT_INFO } from "../config/constants.js";
 import {
   detectSupervisor,
@@ -9,6 +8,7 @@ import {
   stopViaPm2,
   describe as describePlatform,
 } from "../system/platform.js";
+import { gitPull, npmInstall } from "../utils/gitUpdate.js";
 
 
 
@@ -111,7 +111,7 @@ export async function getDevSnapshot() {
   return {
     generated_at: Date.now(),
     name: BOT_INFO.NAME,
-    version: "5.0.4",
+    version: "5.0.5",
     main,
     minis,
     rc,
@@ -263,7 +263,8 @@ export async function runDevAction(action, params = {}) {
         const text = String(p.text || "").trim();
         if (!to) return { ok: false, error: "chat required — pick from the list or type a number" };
         if (!text) return { ok: false, error: "message required" };
-        if (text.length > 4096) return { ok: false, error: "message too long (max 4096)" };
+        // Leave room for the global message footer appended at socket level.
+        if (text.length > 4072) return { ok: false, error: "message too long (max 4072)" };
         const target = to.includes("@") ? to : jidOf(to);
         const { kindOf } = await import("./chatIndex.js");
         const kind = kindOf(target);
@@ -510,16 +511,11 @@ export async function runDevAction(action, params = {}) {
       }
 
       case "git.update": {
-        const run = (cmd) => new Promise((resolve) => {
-          exec(cmd, { cwd: global.__basedir || process.cwd(), windowsHide: true }, (err, stdout, stderr) => {
-            resolve({ code: err ? 1 : 0, out: String(stdout || "").trim(), err: String(stderr || "").trim() });
-          });
-        });
-        const pulling = await run("git pull --ff-only");
-        if (pulling.code !== 0) {
-          return { ok: false, error: `git pull failed:\n${pulling.err || pulling.out || "?"}` };
+        const pulling = await gitPull();
+        if (!pulling.ok) {
+          return { ok: false, error: `git pull failed:\n${pulling.error}` };
         }
-        await run("npm install --silent");
+        await npmInstall();
         setTimeout(() => process.exit(0), 900);
         return { ok: true, data: { updated: true, restarting: true } };
       }

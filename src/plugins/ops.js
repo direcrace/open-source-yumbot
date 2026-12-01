@@ -1,6 +1,5 @@
 
 
-import { exec } from "child_process";
 import { command, rebuildCommandPatterns } from "../plugins.js";
 import { reply, replyOk, replyFail, getCommandArgs, tr } from "../utils/message.js";
 import { BOT_INFO, getPrefix, getBotName, saveRuntimePrefix, saveRuntimeBotName } from "../config/constants.js";
@@ -11,6 +10,10 @@ import { getPolicies } from "../enterprise/policy.js";
 import { ROLES, listRoles } from "../enterprise/rbac.js";
 import { getFlags } from "../enterprise/flags.js";
 import { getMode, listSudo } from "../utils/access.js";
+import { resolveEffectiveRank, RANK_LABELS } from "../utils/ranks.js";
+import { resolveCommandTarget } from "../utils/targets.js";
+import { getUserStats, levelFromXp, memberTier } from "../utils/communityStats.js";
+import { gitPull, npmInstall } from "../utils/gitUpdate.js";
 
 async function requireControl(conn, message) {
   if (isSubConnection(conn)) {
@@ -80,17 +83,12 @@ command(
     }
     if (!(await requireCreator(conn, message, "update (git pull)"))) return;
     await replyOk(conn, message, await tr("🔄 Checking & updating... (git pull, install, restart)", "🔄 Prüfe & aktualisiere... (git pull, install, Neustart)"));
-    const run = (cmd) => new Promise((resolve) => {
-      exec(cmd, { cwd: global.__basedir || process.cwd(), windowsHide: true }, (err, stdout, stderr) => {
-        resolve({ code: err ? 1 : 0, out: String(stdout || "").trim(), err: String(stderr || "").trim() });
-      });
-    });
-    const pulling = await run("git pull --ff-only");
-    if (pulling.code !== 0) {
-      await replyFail(conn, message, await tr(`Git pull failed:\n${pulling.err || pulling.out || "?"}`, `Git pull fehlgeschlagen:\n${pulling.err || pulling.out || "?"}`));
+    const pulling = await gitPull();
+    if (!pulling.ok) {
+      await replyFail(conn, message, await tr(`Git pull failed:\n${pulling.error}`, `Git pull fehlgeschlagen:\n${pulling.error}`));
       return;
     }
-    await run("npm install --silent");
+    await npmInstall();
     await replyOk(conn, message, await tr("✅ Updated. Restarting...", "✅ Aktualisiert. Neustart..."));
     setTimeout(() => process.exit(0), 900);
   }
@@ -355,7 +353,7 @@ command(
 );
 
 command(
-  { pattern: "whoami", fromMe: false, desc: "Show who you are to the bot", type: "info" },
+  { pattern: "whoami", aliases: ["me"], fromMe: false, desc: "Show who you are to the bot (alias: #me)", type: "info" },
   async (message, conn) => {
     const role = await (await import("../enterprise/rbac.js")).resolveRole(message, conn);
     const isGw = isSubConnection(conn) ? " (Onyx Mini)" : "";
@@ -363,9 +361,15 @@ command(
     const owner = await (await import("../utils/access.js")).isOwnerMessage(message, conn);
     const creator = isCreatorMessage(message, conn);
     const roleName = creator ? "creator" : owner ? "owner" : role;
+    const rank = await resolveEffectiveRank(message, conn);
+    const rankName = RANK_LABELS[rank] || rank;
+    const number = normalizeNumber(message.sender);
+    const stats = await getUserStats(number);
+    const level = levelFromXp(stats?.points || 0);
+    const memberTitle = memberTier(level);
     await reply(conn, message, await tr(
-      `👤 *Who am I*\n• Name: ${message.pushName || "unknown"}\n• Number: ${normalizeNumber(message.sender) || message.sender}\n• Role: *${roleName}*\n• Creator: ${creator ? "yes" : "no"} · Owner: ${owner ? "yes" : "no"} · Sudo: ${sudo ? "yes" : "no"}${isGw}`,
-      `👤 *Wer bin ich*\n• Name: ${message.pushName || "unbekannt"}\n• Nummer: ${normalizeNumber(message.sender) || message.sender}\n• Rolle: *${roleName}*\n• Ersteller: ${creator ? "ja" : "nein"} · Besitzer: ${owner ? "ja" : "nein"} · Sudo: ${sudo ? "ja" : "nein"}${isGw}`
+      `👤 *Who am I*\n• Name: ${message.pushName || "unknown"}\n• Number: ${number || message.sender}\n• Rank: *${rankName}* · Level ${level} (${memberTitle})\n• RBAC role: ${roleName}\n• Creator: ${creator ? "yes" : "no"} · Owner: ${owner ? "yes" : "no"} · Sudo: ${sudo ? "yes" : "no"}${isGw}\n\n_Rank updates live after \`#setrank\` / \`#teamset\`. HP: \`#whois\`.`,
+      `👤 *Wer bin ich*\n• Name: ${message.pushName || "unbekannt"}\n• Nummer: ${number || message.sender}\n• Rang: *${rankName}* · Stufe ${level} (${memberTitle})\n• RBAC-Rolle: ${roleName}\n• Ersteller: ${creator ? "ja" : "nein"} · Besitzer: ${owner ? "ja" : "nein"} · Sudo: ${sudo ? "ja" : "nein"}${isGw}\n\n_Rang aktualisiert sich live nach \`#setrank\` / \`#teamset\`. Details: \`#whois\`.`
     ));
   }
 );
@@ -455,11 +459,6 @@ async function realLang() {
   } catch { return "en"; }
 }
 
-function resolveTargetUser(message) {
-  const mentions = message?.message?.contextInfo?.mentionedJid || [];
-  return mentions[0] || "";
-}
-
 command(
   { pattern: "setcreator", fromMe: false, desc: "Manage creator (host) numbers — add|del|list", type: "owner" },
   async (message, conn) => {
@@ -477,11 +476,12 @@ command(
       return;
     }
 
-    let target = rest.join(" ").trim() || resolveTargetUser(message) || "";
-    const mentions = message.message?.contextInfo?.mentionedJid || [];
-    if (!target && mentions.length) target = mentions[0];
-    const number = normalizeNumber(target);
-    if (!number) {
+    const isMutation = act === "add" || act === "del" || act === "remove" || act === "rm";
+    const resolved = isMutation
+      ? await resolveCommandTarget(message, conn, rest.join(" ").trim(), { fallback: false })
+      : null;
+    const number = resolved?.number || "";
+    if (!number && isMutation) {
       await replyFail(conn, message, await tr(`Usage: \`#setcreator add <number|@user>\` / \`#setcreator del <number|@user>\``, `Benutzung: \`#setcreator add <nummer|@user>\` / \`#setcreator del <nummer|@user>\``));
       return;
     }
@@ -546,11 +546,12 @@ command(
       return;
     }
 
-    let target = rest.join(" ").trim() || resolveTargetUser(message) || "";
-    const mentions = message.message?.contextInfo?.mentionedJid || [];
-    if (!target && mentions.length) target = mentions[0];
-    const number = normalizeNumber(target);
-    if (!number) {
+    const isMutation = act === "add" || act === "del" || act === "remove" || act === "rm";
+    const resolved = isMutation
+      ? await resolveCommandTarget(message, conn, rest.join(" ").trim(), { fallback: false })
+      : null;
+    const number = resolved?.number || "";
+    if (!number && isMutation) {
       await replyFail(conn, message, await tr(`Usage: \`#setowner add <number|@user>\` / \`#setowner del <number|@user>\``, `Benutzung: \`#setowner add <nummer|@user>\` / \`#setowner del <nummer|@user>\``));
       return;
     }

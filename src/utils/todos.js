@@ -1,6 +1,6 @@
 
 
-import { kvGet, kvSet } from "../database/botKv.js";
+import { kvGet, kvSet, kvDel } from "../database/botKv.js";
 import { normalizeNumber } from "./access.js";
 
 function todoKey(ownerNorm) {
@@ -29,18 +29,44 @@ export async function listTodos(ownerId) {
   return load(owner);
 }
 
-export async function removeTodo(ownerId, index1) {
+export async function removeTodos(ownerId, indices) {
   const owner = normalizeNumber(ownerId) || ownerId;
   const items = await load(owner);
-  const idx = Number(index1) - 1;
-  if (!items[idx]) return false;
-  items.splice(idx, 1);
-  await save(owner, items);
-  return true;
+  const unique = [...new Set((Array.isArray(indices) ? indices : []).map(Number))]
+    .filter((n) => Number.isInteger(n) && n >= 1)
+    .sort((a, b) => b - a);
+
+  const removed = [];
+  const missing = [];
+  for (const n of unique) {
+    const idx = n - 1;
+    if (items[idx]) {
+      items.splice(idx, 1);
+      removed.push(n);
+    } else {
+      missing.push(n);
+    }
+  }
+  if (removed.length) await save(owner, items);
+
+  return {
+    removed: removed.sort((a, b) => a - b),
+    missing: missing.sort((a, b) => a - b),
+  };
+}
+
+export async function removeTodo(ownerId, index1) {
+  const { removed } = await removeTodos(ownerId, [index1]);
+  return removed.length > 0;
 }
 
 export async function clearTodos(ownerId) {
   const owner = normalizeNumber(ownerId) || ownerId;
-  await save(owner, []);
+  await kvDel(todoKey(owner));
   return true;
+}
+
+export async function countTodos(ownerId) {
+  const owner = normalizeNumber(ownerId) || ownerId;
+  return (await load(owner)).length;
 }

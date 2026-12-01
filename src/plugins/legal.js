@@ -35,47 +35,61 @@ function chunkText(text) {
 
 const TERMS_SHORT_EN = [
   "📜 *Terms of Service* (short)",
-  "• By sending any command, adding the bot to a group, or using `#pair`, you agree to the Terms.",
-  "• Service is \"as is\", best-effort; downloads (`#tiktok`/`#ig`/`#fb`/`#ytmp3`…) may break or change anytime.",
-  "• No illegal content (CSAM is prohibited absolutely and without exception), harassment, spam, phishing, malware, or abuse.",
-  "• Group admins are responsible for the moderation tools they enable.",
-  "• `#pair` adds extra rules: own session, always-on automated monitoring, possible logging/review, termination without notice, no uptime/data guarantee — running `#pair` is consent.",
+  "• Register with `#register <Name> accept` to use commands — this is your explicit consent to these Terms and the Privacy Policy.",
+  "• Consent is version-hashed: after updates you will be asked to re-accept.",
+  "• Service is \"as is\", best-effort; third-party downloads may break anytime.",
+  "• No illegal content (CSAM absolutely prohibited), harassment, spam, phishing, malware, ban evasion or false reports/tickets.",
+  "• Group admins are responsible for the moderation tools they enable; ranks are privileges, not rights.",
+  "• Community extras (`#thanks`, `#badges`, `#level`) are cosmetic and never grant staff permissions; data rights are available via `#mydata` / `#forgetai`.",
+  "• `#pair` adds: own session, always-on automated monitoring (operator can disable it with `#autoflag off`), possible logging/review, termination without notice — running `#pair` is consent.",
+  "• Audit logs can prove actions (actor/target/chat/reason/body/message ID); no media is downloaded for logging.",
   "• Liability limited; governed by Germany/EU law.",
-  "Full text: `#terms full` · Changing terms: \"Last updated\" date in the Terms.",
+  "Full text: `#terms full` · Changes: \"Last updated\" date + re-accept.",
 ].join("\n");
 
 const TERMS_SHORT_DE = [
   "📜 *Nutzungsbedingungen* (Kurzfassung)",
-  "• Mit jedem Befehl, dem Hinzufügen des Bots zu einer Gruppe oder der Nutzung von `#pair` stimmst du den Nutzungsbedingungen zu.",
-  "• Der Dienst wird \"wie er ist\", auf Best-Effort-Basis bereitgestellt; Downloads (`#tiktok`/`#ig`/`#fb`/`#ytmp3`…) können sich jederzeit ändern oder ausfallen.",
-  "• Keine illegalen Inhalte (CSAM ist ausnahmslos verboten), keine Belästigung, kein Spam, Phishing, Schadsoftware oder Missbrauch.",
-  "• Gruppen-Admins sind für die von ihnen aktivierten Moderationsfunktionen verantwortlich.",
-  "• `#pair` bringt zusätzliche Regeln: eigene Sitzung, dauerhafte automatische Überwachung, mögliche Protokollierung/Prüfung, Kündigung ohne Ankündigung, keine Uptime-/Datengarantie — `#pair` zu nutzen ist Zustimmung.",
+  "• Registriere dich mit `#register <Name> accept`, um Befehle zu nutzen — das ist deine ausdrückliche Zustimmung zu diesen Bedingungen und zur Datenschutzerklärung.",
+  "• Zustimmung ist versionsgehasht: nach Updates wirst du gebeten, neu zu akzeptieren.",
+  "• Der Dienst wird \"wie er ist\", auf Best-Effort-Basis bereitgestellt; Drittanbieter-Downloads können jederzeit ausfallen.",
+  "• Keine illegalen Inhalte (CSAM ausnahmslos verboten), keine Belästigung, kein Spam, Phishing, Schadsoftware, Ban-Evasion oder falsche Meldungen/Tickets.",
+  "• Gruppen-Admins sind für aktivierte Moderationstools verantwortlich; Ränge sind kein Recht, sondern ein Privileg.",
+  "• Community-Extras (`#thanks`, `#badges`, `#level`) sind rein kosmetisch und verleihen keine Staff-Rechte; Datenrechte gibt es über `#mydata` / `#forgetai`.",
+  "• `#pair` brings mit: eigene Sitzung, dauerhaft aktive Überwachung (vom Betreiber mit `#autoflag off` abschaltbar), mögliche Protokollierung/Prüfung, Kündigung ohne Ankündigung — `#pair` zu nutzen ist Zustimmung.",
+  "• Audit-Logs können Aktionen belegen (Akteur/Ziel/Chat/Grund/Text/Nachrichten-ID); für Logs werden keine Medien heruntergeladen.",
   "• Haftung begrenzt; es gilt das Recht von Deutschland/EU.",
-  "Volltext: `#terms full` · Änderungen: \"Letzte Aktualisierung\"-Datum in den Bedingungen.",
+  "Volltext: `#terms full` · Änderungen: \"Letzte Aktualisierung\" + erneute Zustimmung.",
 ].join("\n");
 
 const PRIVACY_SHORT_EN = [
   "🔒 *Privacy Policy* (short)",
-  "• Using the bot = consent to this policy.",
-  "• We may see: your WhatsApp number/ID, command text and content needed to run it, media you send to media commands, group metadata, and data you ask to store (notes/to-dos/reminders).",
-  "• Messages are kept only in a short RAM-only snapshot that is never written to disk and disappears on the next restart — the operator does **NOT** read chats. Logging happens only when an automated monitor flags a message, to enforce the Terms.",
-  "• `#pair`: dedicated session, activity in it is visible, and an **always-on automated monitor** checks for abuse/spam/illegal/WhatsApp-ToS triggers; flags may be logged and personally reviewed; the session can be terminated anytime without notice.",
-  "• Legal basis: providing the service + legitimate interest in safety and abuse prevention.",
-  "• Third-party APIs (search/download/AI) only receive what your request needs.",
-  "• Your GDPR rights (access/correction/deletion) via the contact below.",
+  "• Registering (`#register`) or using the bot = consent to this policy.",
+  "• We may see: your number/ID, command text and content needed to run it, media for media commands, group metadata, and data you store (notes/to-dos/reminders).",
+  "• Registration stores your name, number, timestamp and document version hashes; `#unregister` deletes it (30-day cooldown).",
+  "• Audit: moderation events go to append-only plaintext files under `logs/` (default level `audit`). Proof records include actor/target/chat/reason/body/message ID. The operator can raise the level to `messages` or `raw` via `#log`/`#fulllog`. **No media is ever downloaded for logging.**",
+  "• A short RAM-only snapshot supports safety checks; it is never written to disk and is cleared on restart.",
+  "• `#pair`: dedicated session, always-on monitor (operator can disable via `#autoflag off`); flags may be logged/reviewed; termination anytime without notice.",
+  "• Reports/tickets and community stats/leaderboard are stored to handle requests and run the community; tickets can be routed by category and unanswered ones may get one SLA reminder in the support group.",
+  "• Self-service rights: `#mydata` exports your stored data (DM only); `#mydata delete` / `#forgetme` delete it, `#forgetai` clears AI history. Registration/consent proof and append-only audit logs are retained.",
+  "• Legal basis: service + legitimate interest in safety and consent proof.",
+  "• Third-party APIs only receive what your request needs.",
+  "• GDPR rights (access/correction/deletion) via the contact below; verify via your registered number.",
   "Full text: `#privacy full`.",
 ].join("\n");
 
 const PRIVACY_SHORT_DE = [
   "🔒 *Datenschutz* (Kurzfassung)",
-  "• Die Nutzung des Bots = Zustimmung zu dieser Richtlinie.",
-  "• Wir können sehen: deine WhatsApp-Nummer/ID, Befehlstext und Inhalt, die zur Ausführung nötig sind, Medien für Medien-Befehle, Gruppen-Metadaten und Daten, die du speichern lässt (Notizen/To-dos/Erinnerungen).",
-  "• Nachrichten werden nur in einem kurzen RAM-Snapshot gehalten, der nie auf die Festplatte geschrieben wird und beim nächsten Neustart verschwindet — der Betreiber liest KEINE Chats. Protokolle entstehen nur, wenn ein automatischer Monitor eine Nachricht flaggt, zur Durchsetzung der Nutzungsbedingungen.",
-  "• `#pair`: eigene Sitzung, sichtbare Aktivität und eine **dauerhaft aktive automatische Überwachung** auf Missbrauch/Spam/Illegalität/WhatsApp-ToS-Verstöße; Flaggen können protokolliert und persönlich geprüft werden; die Sitzung kann jederzeit ohne Ankündigung beendet werden.",
-  "• Rechtsgrundlage: Leistungserbringung + berechtigtes Interesse an Sicherheit und Missbrauchsbekämpfung.",
-  "• Drittanbieter-APIs (Suche/Download/KI) erhalten nur, was deine Anfrage braucht.",
-  "• Deine DSGVO-Rechte (Auskunft/Berichtigung/Löschung) über den Kontakt unten.",
+  "• Registrierung (`#register`) oder Nutzung des Bots = Zustimmung zu dieser Richtlinie.",
+  "• Wir können sehen: deine Nummer/ID, Befehlstext und nötigen Inhalt, Medien für Medien-Befehle, Gruppen-Metadaten und selbst gespeicherte Daten (Notizen/To-dos/Erinnerungen).",
+  "• Die Registrierung speichert Name, Nummer, Zeitstempel und Dokument-Versionshashes; `#unregister` löscht sie (30 Tage Sperre).",
+  "• Audit: Moderationsereignisse gehen in unveränderbare Klartext-Dateien unter `logs/` (Standardstufe `audit`). Belege enthalten Akteur/Ziel/Chat/Grund/Text/Nachrichten-ID. Der Betreiber kann die Stufe mit `#log`/`#fulllog` auf `messages` oder `raw` erhöhen. **Für Logs werden niemals Medien heruntergeladen.**",
+  "• Ein kurzer RAM-Snapshot unterstützt Sicherheitsprüfungen; er wird nie auf die Platte geschrieben und beim Neustart gelöscht.",
+  "• `#pair`: eigene Sitzung, dauerhaft aktive Überwachung (vom Betreiber mit `#autoflag off` abschaltbar); Flaggen können protokolliert/geprüft werden; jederzeitige Beendigung ohne Ankündigung.",
+  "• Meldungen/Tickets sowie Community-Statistiken/Leaderboard werden gespeichert, um Anfragen zu bearbeiten und die Community zu betreiben; Tickets können nach Kategorie geroutet werden, unbeantwortete erhalten einmalig eine SLA-Erinnerung in der Support-Gruppe.",
+  "• Selbstbedienung: `#mydata` exportiert deine Daten (nur Privatchat), `#mydata delete` / `#forgetme` löschen sie, `#forgetai` löscht nur den KI-Verlauf. Registrierung/Zustimmungsnachweis und unveränderbare Audit-Logs bleiben erhalten.",
+  "• Rechtsgrundlage: Leistungserbringung + berechtigtes Interesse an Sicherheit und Zustimmungsnachweis.",
+  "• Drittanbieter-APIs erhalten nur, was deine Anfrage braucht.",
+  "• DSGVO-Rechte (Auskunft/Berichtigung/Löschung) über den Kontakt unten; Verifikation über deine registrierte Nummer.",
   "Volltext: `#privacy full`.",
 ].join("\n");
 
@@ -84,11 +98,11 @@ const SHORT_TEXT = {
   privacy: { en: PRIVACY_SHORT_EN, de: PRIVACY_SHORT_DE },
 };
 
-const CONTACT_EN = "\n\n_Contact: +49 160 95344704 · directorace · teamtestdevteam@gmx.net_";
-const CONTACT_DE = "\n\n_Kontakt: +49 160 95344704 · directorace · teamtestdevteam@gmx.net_";
+const CONTACT_EN = "\n\n_Impressum / contact: +49 15679 830332 · Meros.Basement@gmx.net_\n_Postal address available on request; no publicly listed address for privacy reasons._";
+const CONTACT_DE = "\n\n_Impressum / Kontakt: +49 15679 830332 · Meros.Basement@gmx.net_\n_Postadresse auf Anfrage; aus Datenschutzgründen wird keine ladungsfähige Anschrift veröffentlicht._";
 
-async function serveLegal(conn, message, name) {
-  const args = (getCommandArgs(message.body, name) || "").trim().toLowerCase();
+async function serveLegal(conn, message, name, token = name) {
+  const args = (getCommandArgs(message.body, token) || "").trim().toLowerCase();
 
   if (args !== "full") {
     const short = SHORT_TEXT[name];
@@ -127,6 +141,32 @@ command(
   },
   async (message, conn) => {
     await serveLegal(conn, message, "terms");
+  }
+);
+
+command(
+  {
+    pattern: "tos",
+    fromMe: false,
+    desc: "Alias for #terms",
+    type: "info",
+    dontAddCommandList: true,
+  },
+  async (message, conn) => {
+    await serveLegal(conn, message, "terms", "tos");
+  }
+);
+
+command(
+  {
+    pattern: "dsgvo",
+    fromMe: false,
+    desc: "Alias for #privacy",
+    type: "info",
+    dontAddCommandList: true,
+  },
+  async (message, conn) => {
+    await serveLegal(conn, message, "privacy", "dsgvo");
   }
 );
 

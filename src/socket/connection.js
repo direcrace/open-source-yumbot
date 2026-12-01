@@ -18,6 +18,11 @@ import {
   startReminderScheduler,
   stopReminderScheduler,
 } from "../utils/reminders.js";
+import {
+  startTicketSlaScheduler,
+  stopTicketSlaScheduler,
+} from "../utils/ticketSla.js";
+import { attachMessageFooter } from "../utils/messageFooter.js";
 import { processGroupGuards, processGroupMessageGate } from "../messages/groupGuards.js";
 import { getPrefix } from "../config/constants.js";
 
@@ -128,6 +133,9 @@ async function connect() {
       armOutgoingCapture(conn, { session: "main" });
     } catch {  }
 
+    // Install last so outgoing capture and panic guards see the final text too.
+    attachMessageFooter(conn);
+
     pairingRequested = false;
 
     if (usePairing) {
@@ -162,6 +170,7 @@ async function connect() {
         reconnectAttempt = 0;
         console.log("✅ Connected successfully!");
         startReminderScheduler(conn);
+        startTicketSlaScheduler(conn);
 
         try {
           const { syncGroups } = await import("../enterprise/chatIndex.js");
@@ -211,6 +220,7 @@ async function connect() {
         const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
 
         stopReminderScheduler();
+        stopTicketSlaScheduler();
         cleanupSocket(conn);
         if (globalConnection === conn) {
           globalConnection = null;

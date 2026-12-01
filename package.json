@@ -1,6 +1,6 @@
 {
   "name": "onyx-utility-core",
-  "version": "5.0.4",
+  "version": "5.0.5",
   "description": "YumBot - WhatsApp Bot Using Baileys 7.x.x with LM Studio AI",
   "main": "index.js",
   "engines": {
@@ -9,7 +9,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
-    "clear": "node clear.js"
+    "clear": "node clear.js",
+    "test": "node --test test/*.test.mjs"
   },
   "repository": "https://github.com/direcrace/Onyx-utility-core.git",
   "author": "Nero Venero <Puma.yt11@gmail.com>",
@@ -20,7 +21,7 @@
     "async-mutex": "^0.5.0",
     "axios": "^1.18.1",
     "baileys": "7.0.0-rc13",
-    "better-sqlite3": "^12.4.1",
+    "better-sqlite3": "^12.11.1",
     "dotenv": "^17.2.3",
     "file-type": "^22.0.1",
     "fluent-ffmpeg": "^2.1.3",

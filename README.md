@@ -8,7 +8,7 @@
 # 🧩 YumBot — Usage Example
 
 This repository is a **usage example** built on top of
-[**YumBot**](https://github.com/direcrace/Onyx-utility-core) (v5.0.4).
+[**YumBot**](https://github.com/direcrace/Onyx-utility-core) (v5.0.5).
 It shows how to extend the core **without editing its internals**, by dropping
 community features in as self-contained plugins, and how to deploy the bot on
 [bot-hosting.net](https://bot-hosting.net) straight from this repo.
@@ -21,10 +21,17 @@ community features in as self-contained plugins, and how to deploy the bot on
 - **Community ranks** — `src/utils/ranks.js` + `src/plugins/ranks.js`
   - `/rank [@user]` — show a user's rank
   - `/ranks` — list ranked users
-  - `/setrank <@user|number> <rank>` — assign a rank (owner only)
-  - Rank ladder: `user < admin < mod < team < co-owner`. `owner` and `root`
+  - `/setrank <@user|number|reply> <rank>` — assign a rank (owner only). Numbers may include `+`, spaces, dashes or parentheses; mentions and replied-to messages work too.
+  - Rank ladder: `user < mod < admin < team < co-owner`. `owner` and `root`
     are reserved (driven by `OWNER_NUMBER` / `CREATOR_NUMBERS`) and cannot be
     assigned. Stored in the `BotKV` table under `community:ranks`.
+  - `#setrank` and `#rank` prefer the registered name instead of printing a
+    raw number/JID; `#whoami` (alias `#me`) resolves the rank live from
+    `community:ranks`.
+  - Shared target resolution (`src/utils/targets.js`): `@mentions`, replies and
+    LIDs are mapped back to canonical phone numbers before any rank, role,
+    sudo, owner, creator or profile lookup. Unmappable LIDs are rejected
+    instead of being stored as fake phone numbers.
 - **Ban reasons** — `src/utils/globalBan.js`, `src/plugins/moderation.js`,
   `src/multi/miniMonitor.js`
   - `/ban <@user|number> [reason]` · `/unban` · `/banlist`
@@ -86,7 +93,7 @@ Both routes keep `database.db` untouched across updates — no re-pairing.
 
 **Changelog: X-Asena → Onyx Core** — source-available WhatsApp bot on [Baileys](https://github.com/WhiskeySockets/Baileys) **7.0.0-rc13** · [N-SAL v1.0](LICENSE) (derived from MIT-licensed X-Asena)
 
-[![Version](https://img.shields.io/badge/version-5.0.4-8a2be2?style=for-the-badge&labelColor=0f0f0f)](package.json)
+[![Version](https://img.shields.io/badge/version-5.0.5-8a2be2?style=for-the-badge&labelColor=0f0f0f)](package.json)
 [![Node.js](https://img.shields.io/badge/Node.js-%E2%89%A5%2020-339933?style=for-the-badge&logo=nodedotjs&logoColor=white&labelColor=0f0f0f)](https://nodejs.org/)
 [![Baileys](https://img.shields.io/badge/Baileys-7.0.0--rc13-25D366?style=for-the-badge&logo=whatsapp&logoColor=white&labelColor=0f0f0f)](https://github.com/WhiskeySockets/Baileys)
 [![License](https://img.shields.io/badge/License-N--SAL--v1.0-1e3a8a?style=for-the-badge&logo=open-source-initiative&logoColor=white&labelColor=0f0f0f)](LICENSE)
@@ -135,7 +142,7 @@ This changelog documents **everything that is different in `onyx-core`** compare
   </thead>
   <tbody>
     <tr><td><b>package name</b></td><td><code>x-asena</code></td><td><code>onyx-utility-core</code></td></tr>
-    <tr><td><b>version</b></td><td><code>4.0.0</code></td><td><code>5.0.4</code></td></tr>
+    <tr><td><b>version</b></td><td><code>4.0.0</code></td><td><code>5.0.5</code></td></tr>
     <tr><td><b>description</b></td><td>Open Source WhatsApp Bot (Baileys ^7.x.x)</td><td>"YumBot - WhatsApp Bot Using Baileys 7.x.x with LM Studio AI integration AND groq API"</td></tr>
     <tr><td><b>bot name</b></td><td><code>X-Asena</code></td><td><code>YumBot</code> (runtime-changeable)</td></tr>
     <tr><td><b>default sticker pack</b></td><td><code>X-Asena</code></td><td><code>Onyx</code></td></tr>
@@ -194,6 +201,7 @@ Replaces the old single-page HTML console with a real static dashboard (7 "secti
 ### 1.6 Admin HTTP auth tiering (`src/enterprise/adminHttp.js`, 22 → 661 lines)
 
 - Two tiers: **creator** (`ADMIN_HTTP_TOKEN`) and **operator** (`ADMIN_OPERATOR_TOKEN`, restricted: no reboot/shutdown/terminal/panic — enforced by `CREATOR_ONLY_ACTIONS`).
+- Panel hosting: `SERVER_PORT` takes precedence over `ADMIN_HTTP_PORT` and binds `0.0.0.0` by default so the panel proxy can reach `/health`. Full setup (panel proxy + cloudflared tunnel + troubleshooting): [`DASHBOARD-TUNNEL.md`](DASHBOARD-TUNNEL.md).
 - **Remote-control watchdog** (`src/enterprise/rcMonitor.js`): every operator action carries a weight; high rolling score warns then **locks** the operator out (like a mini suspend), with audit + creator DM notification. Danger actions require an armed server-side confirm (90 s TTL). Env: `RC_MONITOR`, `RC_FLAG_WARN` (30), `RC_FLAG_LOCK` (80), `RC_FLAG_WINDOW_MS`, `RC_FLAG_LOCKOUT_MS`, `RC_FLAG_RETENTION_DAYS`.
 - `group-wide sends` (group/broadcast) can never fire without explicit arming.
 
@@ -230,17 +238,40 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 
 ### AI / chatbot (`src/plugins/ai.js`) — LM Studio primary, Groq fallback
 
-- `#chat` (chat with per-user history + system prompt), `#chatbot` (owner, auto-reply toggle), `#aiprompt` (owner, set system prompt), `#aiclear` (clear your history), `#aiuser` (owner, chatbot allowlist).
+- `#chat` (chat with per-user history + system prompt), `#chatbot on|off|status` (owner, auto-reply toggle; plain `#chatbot` still toggles), `#aiprompt` (owner, set system prompt), `#aiclear` (clear your history), `#aiuser` (owner, chatbot allowlist).
+- Auto-reply with `#chatbot on` only triggers for plain messages from allowed users/staff. Replying to an AI answer always continues that conversation, even when off. Replies to ordinary bot messages are **not** treated as AI threads.
 - Backed by `src/utils/aiHistory.js` (20-message history per user, BotKV persisted).
 - `.env`: `LM_STUDIO_MODEL=local-model`, `GROQ_API_KEY`, `GROQ_MODEL`.
 
+### Branding (`src/utils/messageFooter.js`)
+
+- All outgoing bot text messages and media captions get the footer `YumBot | Built on Onyx`. It is applied at the socket level, so direct `conn.sendMessage(...)` calls are covered too. Reactions, polls and other non-text payloads are unchanged; the wrapper is idempotent on reconnect and for Onyx Mini sessions.
+
 ### Legal (`src/plugins/legal.js`)
 
-- `#terms` / `#terms full` and `#privacy` / `#privacy full` — bilingual summaries or the complete documents (`terms-of-service.md`, `privacy-policy.md` at repo root), chunked + paced to avoid send-burst panics. Includes no-warranty wording and contact info.
+- `#terms` / `#tos` and `#privacy` / `#dsgvo` (append `full` for the complete document) — bilingual summaries or the complete documents (`terms-of-service.md`, `privacy-policy.md` at repo root), chunked + paced to avoid send-burst panics. ToS include an Impressum section with the operator's contact data.
+
+### Community (`src/plugins/community.js`, `src/utils/communityStats.js`, `src/utils/supportTickets.js`)
+
+- `#ticket` / `#support` (`[category] <subject> | <message>`) and `#report <reason>` create tracked tickets; `#mytickets` lists yours, `#closeticket <id>` closes one (reporter or mod+).
+- In the support group, reply to the bot's ticket message with `#answer <text>`. The answer is sent back to the reporter and posted in the support group with the original ticket content and the responder's **registered name** (never a mention/number).
+- Owner/sudo setup: `#setsupportgroup` inside the destination group (or `#setsupportgroup <group-jid>` / `status`), `#setticketdelivery group|dm|both|off` (`dm` sends full content only to the reporter; the group gets an ID-only notice), `#setticketroute <category> here|<jid>|clear` for per-category routing and `#setsla <minutes|off>` for unanswered-ticket reminders (default 360 min, 5-min check cycle). `#answer` also works inside a routed category group. Reminders are one-shot per ticket and tracked via `slaNotifiedAt`.
+- Member progression: XP is the existing points counter (100 XP = one member level). Titles: `Newcomer → Member → Regular → Veteran → Legend`. `#level` shows progress and badges; `#mystats` and `#leaderboard` show level/title. Titles are cosmetic and never grant staff permissions.
+- Karma: `#thanks @user` (24 h cooldown per pair, 8 helpful XP for the recipient), `#tophelpers` for the weekly ranking. Earned achievements are shown with `#badges` and in `#level` / `#whois` (`Registered`, `First Ticket`, `Responder`, `Helper`, `Top Helper`, `Thanked`, `Chatter`, `Commander`, `Reporter`, `Veteran`, `Legend`).
+- `#whois` shows your own profile at any time; other members' profiles require Mod+ and are audit-logged. Reply to someone's message with `#whois` (or mention them / pass a number) to inspect their profile. Mod+ results show registered names/status, not bare numbers.
+- Stats: `#mystats`, `#leaderboard`, `#resetstats`. Counters (messages/commands/reports/tickets) are stored per number in BotKV; no message text is kept for stats.
+- Data rights: `#mydata` sends a private JSON export of your stored data (registration, consent, stats, AI history, tickets, thanks, notes, to-dos, reminders). `#mydata delete` / `#forgetme` deletes those records; `#forgetai` clears only the AI history. Registration/consent proof and append-only audit logs are intentionally retained (use `#unregister` for registration).
+
+### Team (`src/plugins/team.js`, `src/plugins/ranks.js`)
+
+- `#team` shows the rank hierarchy (`owner > co-owner > team > admin > mod > user`), your current rank/level, and only the team commands your rank can use. `#team all` is owner/root only.
+- `#teamlist` lists ranked members grouped by tier using registered names; `#teamstatus` shows mode, log level, autoflag, support/ticket config, open tickets and team size.
+- `#teamset <@user|number> <rank>` (co-owner+) assigns ranks with hierarchy protection: you cannot grant a rank equal to or higher than your own, and owner/root cannot be changed.
+- Ranks live in `community:ranks` BotKV. The `team` category also appears in `#menu team`; `#rank` / `#ranks` / `#setrank` are grouped there too.
 
 ### Ops & system (`src/plugins/ops.js`, `src/plugins/system.js`, `src/plugins/settings.js`)
 
-- `#uptime`, `#version`, `#update` (creator: git pull + npm install + restart), `#restart`, `#logs`, `#health`, `#config` (runtime prefix/botname/mode/policies), `#permissions`, `#whoami`, `#session`, `#sessions`, `#ratelimit`, `#diagnostics`, `#debug`, `#setcreator`, `#creatormenu`, `#setowner`.
+- `#uptime`, `#version`, `#update` (creator: fast-forward pull with explicit `origin <branch>` + npm install + restart; works on clones without upstream tracking), `#restart`, `#logs`, `#health`, `#config` (runtime prefix/botname/mode/policies), `#permissions`, `#whoami` (`#me`), `#session`, `#sessions`, `#ratelimit`, `#diagnostics`, `#debug`, `#setcreator`, `#creatormenu`, `#setowner`.
 - `#reboot`, `#shutdown`, `#sys` (host snapshot + thresholds), `#dev`, `#minilog`, `#syswatch`, `#corepanic` (force a panic / `pm2 stop`).
 - `#anticall` (global, auto-reject calls with a DM reply) and `#alwaysonline` (global presence).
 
@@ -251,11 +282,12 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 
 ### Search (`src/plugins/search.js`)
 
-- `#movie` (OMDB), `#anime` (Jikan), `#lyrics`, `#github`, `#translate` (translate-google-api), `#qr` (qrcode), `#img` (Pinterest legacy search API → real `i.pinimg.com` URLs), `#weather` (Open-Meteo), `#wiki`, `#reddit`, `#npm`, `#define`, `#news` (NEWS_API_KEY), `#search` (DuckDuckGo).
+- `#movie` (OMDB), `#anime` (Jikan → AniList fallback), `#lyrics`, `#github`, `#translate` (translate-google-api), `#qr` (qrcode), `#img` (Pinterest → Openverse → Wikimedia Commons fallback chain with source/license caption; also accepts a direct/pinterest image URL), `#weather` (Open-Meteo), `#wiki`, `#reddit`, `#npm`, `#define`, `#news` (NEWS_API_KEY), `#search` (DuckDuckGo).
+- `#img` uses the modular, free [`src/modules/imageResolver/`](src/modules/imageResolver/index.js): SSRF/redirect validation, streamed size caps, magic-byte MIME checks, graceful Pinterest CAPTCHA/auth failures and pluggable providers. Details, error codes and config: [`IMAGE-RESOLVER.md`](IMAGE-RESOLVER.md).
 
 ### Fun & novelty (`src/plugins/fun.js`, `src/plugins/bloat.js`, `src/plugins/voice.js`)
 
-- `#cal`, `#solve`, `#ebinary`, `#dbinary`, `#mock`, `#flirt`, `#emix`, plus 25 anime reaction images from waifu.pics (`#cry`, `#hug`, `#slap`, `#bonk`, …).
+- `#cal`, `#solve`, `#ebinary`, `#dbinary`, `#mock`, `#flirt`, `#emix`, plus 25 anime reactions from nekos.best (`#cry`, `#hug`, `#slap`, `#wave`, `#yeet`, `#bonk`, …). The old waifu.pics domain no longer resolves. GIF results are sent as animated GIFs (not static first frames).
 - "BLOAT CORE" (hidden from menu): `#rate`, `#ship`, `#dice`, `#flip`, `#say`, `#screm`, `#how`, `#pp`, `#mood`, `#8ball`, `#rng`, `#boo`, `#sus`, `#vibe`, `#amogus`, `#time`, `#date`, `#bloatmode`.
 - Voice changer (FFmpeg audio filters, reply to audio): `#bass`, `#blown`, `#deep`, `#earrape`, `#fast`, `#fat`, `#nightcore`, `#reverse`, `#robot`, `#slow`, `#smooth`, `#tupai`.
 
@@ -265,7 +297,8 @@ Always-on rule engine to protect against WhatsApp ToS violations, in **two scope
 
 ### Misc
 
-- `#todo` (productivity.js) — per-user to-do lists (`src/utils/todos.js`).
+- `#todo` (productivity.js) — per-user to-do lists (`src/utils/todos.js`). `#todo del 1,2,3` removes several items at once (spaces work too); indices refer to the numbers shown by `#todo list`.
+- `#devtodo` (devtodo.js) — shared staff to-do list (`admin`/`mod`/`owner`) with author and date, a single `devtodo:list` key, 200 items / 500 characters per item, and the same multi-delete syntax (`#devtodo del 1,2,3`). `#todo` stays personal.
 - `#bot on|off|status` (menu.js) — **per-group kill-switch** (admin-gated) via `processGroupMessageGate()` in `groupGuards.js`.
 - `#1` … `#22` (meropic.js) — send bundled MeroPic images (`src/assets/meropic/`).
 - `#bot` menu type, image-based menu header (`src/assets/menu.png` with box-drawn header, uptime/command-count/owner/mode footer).
