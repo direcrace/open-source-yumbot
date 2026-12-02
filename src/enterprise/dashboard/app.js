@@ -1043,13 +1043,16 @@ async function termRun(line) {
 let LAST_PAIR = null;
 
 let rcCompose = { chat: "", via: "", body: "" };
+let rcChatQ = "";
+let rcSending = false;
+let OUTBOX = [];
 let CHATS = [];
 let CHATS_AT = 0;
 
 function uiBusy() {
   const ae = document.activeElement;
   if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) return true;
-  const region = document.querySelector(".composer, .msglog");
+  const region = document.querySelector(".composer, .msglog, .wa");
   return !!(region && region.matches(":hover"));
 }
 
@@ -1091,21 +1094,15 @@ async function ensureRecent(force) {
   }
 }
 
-function chatLabel(c) {
-  if (!c) return "";
-  const name = c.name ? c.name : c.kind === "group" ? "group" : c.number;
-  return c.kind === "group" ? `👥 ${esc(name)} · ${esc(c.number)}` : `💬 ${esc(name)}`;
-}
-
 function updateRcHint() {
-  const c = CHATS.find((x) => x.jid === rcCompose.chat);
+  const c = waChats().find((x) => x.jid === rcCompose.chat);
   const hint = $("#rcMsgHint");
   if (!hint) return;
   hint.innerHTML = c
-    ? `➡ ${chatLabel(c)}${c.kind === "group" ? ' — <span class="warn-text">group, every member will see this</span>' : ""}`
+    ? `➡ ${esc(waChatName(c))}${c.kind === "group" || c.kind === "broadcast" ? ' — <span class="warn-text">every recipient will see this</span>' : ""} · Enter sends`
     : rcCompose.chat
-      ? `➡ ${esc(rcCompose.chat)}`
-      : "pick a chat from the list (or type a number), write, send.";
+      ? `➡ ${esc(rcCompose.chat)} · Enter sends`
+      : "Pick a chat, then write. Enter sends, Shift+Enter adds a line.";
 }
 
 function chatDisplayName(m) {
@@ -1119,6 +1116,272 @@ function msgGroupLabel(m) {
   if (c || m.name) return sess + `${esc(chatDisplayName(m))} · <code>${esc(c?.number || (m.jid || m.number || "").split("@")[0])}</code>`;
   const num = esc((m.jid || m.number || "").split("@")[0] || "?");
   return sess + `${m.kind === "group" ? "group" : "dm"} · <code>${num}</code>`;
+}
+
+function chatKindOf(c) {
+  if (c?.kind === "group") return "group";
+  if (c?.kind === "broadcast") return "broadcast";
+  return "dm";
+}
+
+function waChatName(c) {
+  if (!c) return "";
+  return c.name || (c.kind === "group" ? "Group" : c.kind === "broadcast" ? "Broadcast" : c.number || "chat");
+}
+
+function waAvatar(name, kind) {
+  const glyph = kind === "group" ? "👥" : kind === "broadcast" ? "📢" : "💬";
+  const initial = String(name || "").replace(/[^a-z0-9]/gi, "").charAt(0).toUpperCase();
+  return `<span class="wa-av wa-av--${kind}" aria-hidden="true">${esc(initial || glyph)}</span>`;
+}
+
+function waChats() {
+  const by = new Map();
+  for (const c of CHATS) {
+    if (!c?.jid) continue;
+    by.set(c.jid, {
+      jid: c.jid,
+      kind: chatKindOf(c),
+      number: c.number || c.jid.split("@")[0],
+      name: c.name || null,
+      ts: Number(c.ts) || 0,
+      last: null,
+      count: 0,
+      blocked: 0,
+      session: "",
+    });
+  }
+  for (const m of RMESS) {
+    const jid = m.jid || (m.number ? m.number + "@s.whatsapp.net" : "");
+    if (!jid) continue;
+    let row = by.get(jid);
+    if (!row) {
+      row = {
+        jid,
+        kind: chatKindOf(m),
+        number: m.number || jid.split("@")[0],
+        name: m.name || null,
+        ts: 0,
+        last: null,
+        count: 0,
+        blocked: 0,
+        session: "",
+      };
+      by.set(jid, row);
+    }
+    row.count++;
+    if (!row.name && m.name) row.name = m.name;
+    if (m.blocked) row.blocked++;
+    if (!row.last || Number(m.ts) >= Number(row.last.ts)) row.last = m;
+    if (Number(m.ts) > row.ts) row.ts = Number(m.ts);
+    if (m.session && m.session !== "main" && !row.session) row.session = m.session;
+  }
+  return [...by.values()].sort((a, b) => b.ts - a.ts);
+}
+
+function waThreadRows(jid) {
+  return RMESS.filter((m) => (m.jid || (m.number ? m.number + "@s.whatsapp.net" : "")) === jid).slice().reverse();
+}
+
+function waChatCountText() {
+  const rows = waChats();
+  if (!rows.length) return "↻ sync to load chats";
+  const groups = rows.filter((c) => c.kind === "group").length;
+  return `${rows.length} chat${rows.length > 1 ? "s" : ""}${groups ? ` · ${groups} group${groups > 1 ? "s" : ""}` : ""}`;
+}
+
+function waChatListHtml() {
+  const q = rcChatQ.trim().toLowerCase();
+  const rows = waChats().filter((c) => !q || `${waChatName(c)} ${c.number}`.toLowerCase().includes(q));
+  if (!rows.length) {
+    return `<div class="wa-list-empty">${rcChatQ ? "no chat matches that search" : "no chats yet — press sync"}</div>`;
+  }
+  return rows.map((c) => {
+    const active = c.jid === rcCompose.chat;
+    const last = c.last;
+    const body = last ? String(last.body || (last.media ? "media" : "—")) : "no messages in the RAM window";
+    const preview = last?.fromMe ? `You: ${body}` : body;
+    const time = c.ts ? fmtClock(c.ts) : "";
+    return `<button type="button" class="wa-chat${active ? " active" : ""}" data-rc="pickchat" data-jid="${escAttr(c.jid)}" aria-current="${active ? "true" : "false"}">
+      ${waAvatar(waChatName(c), c.kind)}
+      <span class="wa-chat-main">
+        <span class="wa-chat-top"><span class="wa-chat-name">${esc(waChatName(c))}</span><time class="wa-chat-time">${esc(time)}</time></span>
+        <span class="wa-chat-sub">${esc(preview)}${c.blocked ? ` <span class="wa-chat-block">🔒 ${c.blocked}</span>` : ""}</span>
+      </span>
+    </button>`;
+  }).join("");
+}
+
+function renderWaChats() {
+  const list = $("#waChatList");
+  if (list) {
+    const top = list.scrollTop;
+    list.innerHTML = waChatListHtml();
+    list.scrollTop = top;
+  }
+  const cc = $("#rcChatCount");
+  if (cc) cc.textContent = waChatCountText();
+}
+
+function dayLabel(ts) {
+  const d = new Date(ts);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const that = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((today - that) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString();
+}
+
+function pruneOutbox() {
+  const cutoff = Date.now() - 120000;
+  OUTBOX = OUTBOX.filter((o) => o.state === "sending" || o.ts >= cutoff).slice(-40);
+}
+
+function reconcileOutbox(jid) {
+  pruneOutbox();
+  const logs = RMESS.filter((m) => m.fromMe && (m.jid || "") === jid);
+  OUTBOX = OUTBOX.filter((o) => {
+    if (o.jid !== jid || o.state !== "sent") return true;
+    return !logs.some((m) => m.body === o.text && Number(m.ts) >= o.ts - 60000);
+  });
+}
+
+function waBubble(m) {
+  const fromMe = !!m.fromMe;
+  const ts = Number(m.ts) || Date.now();
+  const sess = m.session && m.session !== "main" ? `<span class="wa-sess">${esc(m.session)}</span>` : "";
+  const media = m.media ? mlMediaWrap(m) : "";
+  const text = m.body ? `<span class="wa-text">${esc(m.body)}</span>` : "";
+  const blocked = m.blocked ? `<span class="wa-blocked">🔒 ${esc(m.blocked)}</span>` : "";
+  const status = m._failed
+    ? `<span class="wa-ack wa-ack--fail" title="send failed">✕</span>`
+    : m._pending
+      ? `<span class="wa-ack wa-ack--pending" title="sending…">⏳</span>`
+      : fromMe
+        ? `<span class="wa-ack" title="sent from the bot account">✓✓</span>`
+        : "";
+  return `<div class="wa-msg ${fromMe ? "wa-msg--out" : "wa-msg--in"}${m.blocked ? " wa-msg--blocked" : ""}">
+    <div class="wa-bubble${m._pending ? " wa-bubble--pending" : ""}${m._failed ? " wa-bubble--failed" : ""}">
+      ${sess}${media}${text}${blocked}
+      <span class="wa-meta"><time datetime="${new Date(ts).toISOString()}">${fmtClock(ts)}</time>${status}</span>
+    </div>
+  </div>`;
+}
+
+function waThreadHtml() {
+  const jid = rcCompose.chat;
+  if (!jid) {
+    return '<div class="wa-empty">Select a chat to open the thread. Messages stay in RAM only and are cleared on restart.</div>';
+  }
+  reconcileOutbox(jid);
+  const logs = waThreadRows(jid);
+  const pending = OUTBOX.filter((o) => o.jid === jid).map((o) => ({
+    ...o,
+    body: o.text,
+    fromMe: true,
+    _pending: o.state === "sending",
+    _failed: o.state === "error",
+  }));
+  if (!logs.length && !pending.length) {
+    const row = waChats().find((c) => c.jid === jid);
+    return `<div class="wa-empty">No messages from ${esc(row ? waChatName(row) : jid.split("@")[0])} are in the RAM window yet. The composer still sends.</div>`;
+  }
+  let day = "";
+  return [...logs, ...pending].map((m) => {
+    const ts = Number(m.ts) || Date.now();
+    const d = new Date(ts).toDateString();
+    let sep = "";
+    if (d !== day) {
+      day = d;
+      sep = `<div class="wa-day"><span>${esc(dayLabel(ts))}</span></div>`;
+    }
+    return sep + waBubble(m);
+  }).join("");
+}
+
+function waHeadHtml() {
+  const jid = rcCompose.chat;
+  if (!jid) {
+    return `<div class="wa-head-id">${waAvatar("bot", "dm")}<div class="wa-head-text"><div class="wa-head-name">Messages as the bot</div><div class="wa-head-sub">Pick a chat on the left to open the thread.</div></div></div>`;
+  }
+  const c = waChats().find((x) => x.jid === jid);
+  const name = c ? waChatName(c) : jid.split("@")[0];
+  const kind = c ? c.kind : jid.endsWith("@g.us") ? "group" : "dm";
+  const number = c?.number || jid.split("@")[0];
+  const count = waThreadRows(jid).length;
+  const kindLabel = kind === "group" ? "group" : kind === "broadcast" ? "broadcast list" : "direct message";
+  return `<div class="wa-head-id">${waAvatar(name, kind)}<div class="wa-head-text">
+      <div class="wa-head-name">${esc(name)}</div>
+      <div class="wa-head-sub">${kindLabel} · <code>${esc(number)}</code> · ${count} in RAM</div>
+    </div></div>
+    <div class="wa-head-actions">
+      <span class="badge ${kind === "group" ? "scope-mini" : "scope-user"}">${kind}</span>
+      <button type="button" data-rc="refreshchats" class="mini" title="reload the recent-chat list">↻ sync</button>
+    </div>`;
+}
+
+function renderWaThread() {
+  const head = $("#waHead");
+  if (head) head.innerHTML = waHeadHtml();
+  const thread = $("#waThread");
+  if (!thread) return;
+  const key = rcCompose.chat || "none";
+  const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+  const top = thread.scrollTop;
+  thread.innerHTML = waThreadHtml();
+  if (key === thread.dataset.jid && !bottom) thread.scrollTop = top;
+  else thread.scrollTop = thread.scrollHeight;
+  thread.dataset.jid = key;
+}
+
+async function sendRcMessage() {
+  if (rcSending) return;
+  const to = rcCompose.chat;
+  const text = (rcCompose.body || "").trim();
+  if (!to) { toast("pick a chat first", "err"); return; }
+  if (!text) { toast("type a message", "err"); return; }
+  const isGroup = to.endsWith("@g.us") || to.endsWith("@broadcast");
+  if (isGroup && !window.confirm("Send to this group/broadcast as the bot? Every recipient will see it.")) return;
+  rcSending = true;
+  const entry = {
+    id: "o" + Date.now() + ":" + Math.random().toString(36).slice(2, 7),
+    jid: to,
+    text,
+    via: rcCompose.via || "",
+    ts: Date.now(),
+    state: "sending",
+  };
+  OUTBOX.push(entry);
+  rcCompose.body = "";
+  const cb = $("#rcMsgBody");
+  if (cb) cb.value = "";
+  renderWaThread();
+  renderWaChats();
+  let j = null;
+  try {
+    j = await doAction("send.chat", { to, text, mini: entry.via, via: entry.via });
+  } catch (err) {
+    j = { ok: false, error: err?.message || "network error" };
+  }
+  entry.state = j?.ok ? "sent" : "error";
+  entry.ts = Date.now();
+  if (j?.ok) {
+    toast(`📤 sent as bot → ${esc(to.split("@")[0])}${entry.via ? " via " + esc(entry.via) : ""}`, "");
+  } else {
+    entry.error = j?.error || "not sent";
+    toast(`✘ ${esc(entry.error)}`, "err");
+    rcCompose.body = text;
+    const cb2 = $("#rcMsgBody");
+    if (cb2) cb2.value = text;
+  }
+  rcSending = false;
+  renderWaThread();
+  renderWaChats();
+  ensureChats(true);
+  ensureRecent(true);
+  refresh();
 }
 
 let ML = { view: "home", coll: "group", jid: "" };
@@ -1328,6 +1591,8 @@ function rcSig() {
     D.userFlags, D.minis && D.minis.map((x) => [x.number, x.status]),
     CHATS.map((c) => [c.jid, c.name, c.ts, c.kind]),
     RMESS.map((x) => [x.id, x.jid, x.session, x.body, x.blocked, x.fromMe, x.ts, x.mediaInfo?.ready || 0]),
+    rcCompose.chat,
+    OUTBOX.map((o) => [o.id, o.state]),
     ML.view, ML.coll, ML.jid,
     LAST_PAIR && (LAST_PAIR.code || LAST_PAIR.error || LAST_PAIR.num),
   ]);
@@ -1357,6 +1622,12 @@ function renderRemote() {
   const mlPrevKey = prevScroll?.dataset.mlkey || "";
   const mlTop = prevScroll ? prevScroll.scrollTop : 0;
   const mlH = prevScroll ? prevScroll.scrollHeight : 0;
+
+  const prevWa = $(".wa-thread");
+  const waKey = rcCompose.chat || "none";
+  const waPrevKey = prevWa?.dataset.jid || "";
+  const waTop = prevWa ? prevWa.scrollTop : 0;
+  const waAtBottom = prevWa ? prevWa.scrollHeight - prevWa.scrollTop - prevWa.clientHeight < 48 : true;
 
   const queueBtn = q.paused
     ? `<button data-rc="queue" title="resume media/job queue">resume queue</button>`
@@ -1437,8 +1708,9 @@ function renderRemote() {
        <div class="toggle-row"><span>live</span><span class="spacer"></span><span class="mini">rate ${m.panic.Live?.ratePerMin ?? "?"}/min · sends ${m.panic.Live?.totals?.out ?? "?"} · fails ${m.panic.Live?.totals?.fails ?? "?"}</span></div>`
     : "";
 
-  const chatOpts = CHATS.length
-    ? `<option value="">— choose a chat —</option>` + CHATS.map((c) => `<option value="${esc(c.jid)}">${chatLabel(c)}</option>`).join("")
+  const chatRows = waChats();
+  const chatOpts = chatRows.length
+    ? `<option value="">— choose a chat —</option>` + chatRows.map((c) => `<option value="${esc(c.jid)}">${esc(waChatName(c))} · ${esc(c.number)}</option>`).join("")
     : `<option value="">— no chats yet — groups/communities appear after the ↻ sync (or as the bot chats)</option>`;
   const viaOpts = (D?.minis || [])
     .map((mm) => `<option value="${esc(mm.number)}">via mini ${esc(mm.number)}</option>`)
@@ -1463,26 +1735,35 @@ function renderRemote() {
         ${pairNote}
       </div>
 
-      <div class="panel panel--wide"><h2>Send a message as the bot <span class="mut">(main account — your identity)</span></h2>
-        <div class="note mb-8">Any kind of chat: DMs, groups, communities + broadcast lists all appear — the full group list is synced from the account (refresh to resync).</div>
-        <div class="composer">
-          <div class="composer-chats">
-            <span class="mut text-xs">recent chats — pick one</span>
-            <select id="rcChatSel" size="6">${chatOpts}</select>
-            <div class="toolbar mt-4">
-              <button data-rc="refreshchats" title="reload the recent-chat list">refresh</button>
-              <span class="mini mut" id="rcChatCount"></span>
-            </div>
-          </div>
-          <div class="composer-msg">
-            <textarea id="rcMsgBody" rows="5" placeholder="Type your message… it sends AS the bot, from its own WhatsApp account."></textarea>
-            <div class="toolbar">
-              <select id="rcMsgVia"><option value="">via main (your bot)</option>${viaOpts}</select>
+      <div class="panel panel--wide wa-panel"><h2>Messages as the bot <span class="mut">(main account — your identity)</span></h2>
+        <div class="note mb-8">Search the synced chat index, open a thread and send as the bot. DMs, groups, communities and broadcast lists appear here; the conversation window is RAM-only and clears on restart.</div>
+        <div class="wa">
+          <aside class="wa-side">
+            <div class="wa-side-head">
+              <span class="wa-side-title">Chats</span>
               <span class="spacer"></span>
-              <button data-rc="sendchat" class="primary">send as bot</button>
+              <button data-rc="refreshchats" class="mini" title="reload the recent-chat list">↻ sync</button>
             </div>
-            <div id="rcMsgHint" class="mini"></div>
-          </div>
+            <input id="rcChatFilter" class="wa-search" value="${escAttr(rcChatQ)}" placeholder="Search name or number…" autocomplete="off"/>
+            <div id="waChatList" class="wa-chat-list">${waChatListHtml()}</div>
+            <div class="wa-side-foot">
+              <span id="rcChatCount" class="mut text-xs"></span>
+              <select id="rcChatSel" class="sr-only" tabindex="-1" aria-hidden="true">${chatOpts}</select>
+            </div>
+          </aside>
+          <section class="wa-main">
+            <div id="waHead" class="wa-head">${waHeadHtml()}</div>
+            <div id="waThread" class="wa-thread">${waThreadHtml()}</div>
+            <div class="wa-compose">
+              <textarea id="rcMsgBody" rows="2" placeholder="Write a message… Enter sends, Shift+Enter adds a line."></textarea>
+              <div class="wa-compose-bar">
+                <select id="rcMsgVia" title="send through the main account or a linked mini"><option value="">via main (your bot)</option>${viaOpts}</select>
+                <span id="rcMsgHint" class="wa-hint"></span>
+                <span class="spacer"></span>
+                <button data-rc="sendchat" class="primary wa-send">Send</button>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 
@@ -1548,6 +1829,8 @@ function renderRemote() {
     cs.addEventListener("change", () => {
       rcCompose.chat = cs.value;
       updateRcHint();
+      renderWaThread();
+      renderWaChats();
     });
   }
   const cv = $("#rcMsgVia");
@@ -1557,21 +1840,28 @@ function renderRemote() {
       rcCompose.via = cv.value;
     });
   }
+  const cf = $("#rcChatFilter");
+  if (cf) {
+    cf.addEventListener("input", () => {
+      rcChatQ = cf.value;
+      renderWaChats();
+    });
+  }
   const cb = $("#rcMsgBody");
   if (cb) {
     cb.value = rcCompose.body;
     cb.addEventListener("input", () => {
       rcCompose.body = cb.value;
     });
+    cb.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendRcMessage();
+      }
+    });
   }
   updateRcHint();
-  const cc = $("#rcChatCount");
-  if (cc) {
-    const gN = CHATS.filter((c) => c.kind === "group").length;
-    cc.textContent = CHATS.length
-      ? `${CHATS.length} chats${gN ? ` · ${gN} group${gN > 1 ? "s" : ""}/communities` : ""}`
-      : "↻ to refresh";
-  }
+  renderWaChats();
   const lc = $("#rcLogCount");
   if (lc) lc.textContent = RMESS.length
     ? `${RMESS.length} msg${RMESS.length > 1 ? "s" : ""} · ${new Set(RMESS.map(msgKey)).size} chat${new Set(RMESS.map(msgKey)).size > 1 ? "s" : ""} · in-memory only`
@@ -1584,6 +1874,13 @@ function renderRemote() {
       newScroll.scrollTop = mlTop + Math.max(0, newScroll.scrollHeight - mlH);
       $(".msglog").dataset.mlkey = mlKey;
     }
+  }
+
+  const wa = $("#waThread");
+  if (wa) {
+    if (waKey === waPrevKey && !waAtBottom) wa.scrollTop = waTop;
+    else wa.scrollTop = wa.scrollHeight;
+    wa.dataset.jid = waKey;
   }
 }
 
@@ -1644,23 +1941,16 @@ document.addEventListener("click", async (e) => {
     toast(j?.ok ? `🗄 ${esc(j.data?.file || "backup written")}` : `✘ backup failed: ${esc(j?.error || "?")}`, j?.ok ? "" : "err");
     refresh();
   } else if (rc === "sendchat") {
-    const to = rcCompose.chat;
-    const text = (rcCompose.body || "").trim();
-    if (!to) { alert("pick a chat from the scroll list first"); return; }
-    if (!text) { alert("type a message"); return; }
-    const isGroup = to.endsWith("@g.us");
-    if (isGroup && !window.confirm("Send to this GROUP as the bot? Every member will see it.")) return;
-    const j = await doAction("send.chat", { to, text, via: rcCompose.via || "" });
-    if (j?.ok) {
-      toast(`📤 sent as bot → ${esc(to.split("@")[0])}${rcCompose.via ? " via " + esc(rcCompose.via) : ""}`, "");
-      rcCompose.body = "";
-      const cb = $("#rcMsgBody");
-      if (cb) cb.value = "";
-      ensureChats(true);
-    } else if (j) {
-      toast(`✘ ${esc(j.error || "send failed")}`, "err");
-    }
-    refresh();
+    await sendRcMessage();
+  } else if (rc === "pickchat") {
+    const jid = b.getAttribute("data-jid") || "";
+    if (!jid) return;
+    rcCompose.chat = jid;
+    updateRcHint();
+    renderWaThread();
+    renderWaChats();
+    const cs = $("#rcChatSel");
+    if (cs) cs.value = jid;
   } else if (rc === "refreshchats") {
     ensureChats(true);
   } else if (rc === "refreshlogs") {

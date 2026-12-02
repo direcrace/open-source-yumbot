@@ -55,6 +55,7 @@ This changelog documents **everything that is different in `onyx-core`** compare
 - Log backfill now replays every `logs.tail` entry before raising the SSE dedupe watermark, so the level/text filter sees the full recent tail instead of only its newest line.
 - New `test/dashboardOps.test.mjs` guards the panel contracts, ops endpoint and masked payload. No new packages, assets or fonts; legal hashes are untouched.
 - Dashboard visual polish: token-driven depth only — layered page/rail/panel/card gradients, inset highlights and softer elevation on panels, cards, table headers, controls and the fleet/clock surfaces; stronger section titles and a compact kicker chip. The topbar wraps instead of overflowing on narrow desktop widths. No new colors, assets, fonts, packages or DOM/JS hooks; design-system, mobile-drawer and ops-panel tests stay green.
+- Dashboard messaging glow-up: the Remote send panel is now a WhatsApp-style chat surface with a searchable synced chat list, a conversation thread with incoming/outgoing bubbles, day separators, per-message timestamps, sending/sent/failed states and an `Enter`-to-send composer. The existing `#rcChatSel`, `#rcMsgBody`, `#rcMsgVia`, `#rcMsgHint` and `send.chat` hooks stay in place; the mini selector now also passes `mini` to the action while `via` remains in the audit record. Panel, input and table hover depth completes the pass. RAM-only message data, all DOM/action hooks, the mobile drawer and the token palette are unchanged; no new packages, assets, fonts or colors.
 
 ---
 
