@@ -79,3 +79,23 @@ test("shared component classes exist in CSS and markup", () => {
   assert.match(css, /\.tone-accent\b/);
   assert.match(js, /tone-\$\{tone\}/);
 });
+
+test("console shell status comes from the existing snapshot", () => {
+  for (const id of [
+    "navMinisCount",
+    "navFlagsCount",
+    "sideDot",
+    "sideState",
+    "tbSection",
+    "hApiDot",
+    "hApiTxt",
+    "miStats",
+  ]) {
+    assert.match(html, new RegExp(`id="${id}"`), `missing shell hook ${id}`);
+  }
+  assert.match(js, /setNavCount\("navMinisCount", D\.minis\?\.length\)/);
+  assert.match(js, /setNavCount\("navFlagsCount", D\.flagsTotal\)/);
+  assert.match(js, /setSideState\(m\)/);
+  assert.match(js, /setApi\("ok", "on"\)/);
+  assert.match(js, /renderMiniStats\(minis\)/);
+});

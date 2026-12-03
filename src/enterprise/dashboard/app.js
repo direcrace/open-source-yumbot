@@ -1,3 +1,5 @@
+
+
 const TOK0 = new URLSearchParams(location.search).get("token") || "";
 let TOK = TOK0 || sessionStorage.getItem("dcToken") || "";
 const $ = (s) => document.querySelector(s);
@@ -13,6 +15,18 @@ const fmtUp = (sec) => {
 };
 const fmtT = (ts) => (ts ? new Date(ts).toLocaleString() : "—");
 const fmtTime = (ts) => (ts ? new Date(ts).toLocaleTimeString() : "—");
+const fmtAge = (ts) => {
+  if (!ts) return "—";
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+};
+const fmtBytes = (n) => {
+  if (!Number.isFinite(n) || n <= 0) return "0 MB";
+  return n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.ceil(n / 1024)} KB`;
+};
 
 let D = null;
 let active = "overview";
@@ -22,6 +36,8 @@ let refreshing = false;
 
 let logsPaused = false;
 let logFilter = "";
+let logLevel = "";
+const logLevels = new Set();
 let logSince = 0;
 let streamOpen = false;
 let es = null;
@@ -32,12 +48,16 @@ let termIdx = -1;
 let dangerArmed = false;
 
 let ROLE = "creator";
+let OPS = null;
+let OPS_AT = 0;
+let opsLoading = false;
 
 function toast(html, cls) {
   let t = $("#toast");
   if (!t) {
     t = document.createElement("div");
     t.id = "toast";
+    t.setAttribute("aria-live", "polite");
     document.body.appendChild(t);
   }
   t.innerHTML = html;
@@ -86,9 +106,59 @@ async function doAction(name, params, opts = {}) {
   return j;
 }
 
+async function loadOps(force = false) {
+  const now = Date.now();
+  if (!force && OPS && now - OPS_AT < 15_000) return OPS;
+  if (opsLoading) return OPS;
+  opsLoading = true;
+  try {
+    const j = await apiGet("/api/ops");
+    if (j) {
+      OPS = j;
+      OPS_AT = Date.now();
+    }
+  } catch {
+  } finally {
+    opsLoading = false;
+  }
+  return OPS;
+}
+
 function showTok() {
   $("#tokBox").hidden = false;
   $("#tokIn").focus();
+}
+
+function setApi(label, tone = "mid") {
+  const dot = $("#hApiDot");
+  if (dot) dot.className = "dot " + tone;
+  const txt = $("#hApiTxt");
+  if (txt) txt.textContent = label;
+  const chip = $("#hApi");
+  if (chip) chip.title = "dashboard api: " + label;
+}
+
+function setNavCount(id, value) {
+  const el = $("#" + id);
+  if (!el) return;
+  const n = Number(value) || 0;
+  el.textContent = n > 99 ? "99+" : String(n);
+  el.hidden = n <= 0;
+}
+
+function setSectionTitle() {
+  const el = $("#tbSection");
+  if (!el) return;
+  const btn = document.querySelector("#nav .nav.active");
+  const label = btn?.querySelector("span:not(.nav-count)")?.textContent?.trim();
+  el.textContent = label || "Overview";
+}
+
+function setSideState(main) {
+  const dot = $("#sideDot");
+  if (dot) dot.className = "dot " + (main?.connected ? "on" : "off");
+  const txt = $("#sideState");
+  if (txt) txt.textContent = main?.connected ? "main online" : "main offline";
 }
 
 function renderHeader() {
@@ -109,8 +179,14 @@ function renderHeader() {
   if (tmDanger) tmDanger.hidden = ROLE !== "creator";
   if (ROLE !== "creator" && active === "terminal") {
     active = "overview";
-    document.querySelectorAll(".nav").forEach((n) => n.classList.toggle("active", n.getAttribute("data-nav") === active));
+    document.querySelectorAll(".nav").forEach((n) => {
+      const isActive = n.getAttribute("data-nav") === active;
+      n.classList.toggle("active", isActive);
+      if (isActive) n.setAttribute("aria-current", "page");
+      else n.removeAttribute("aria-current");
+    });
     document.querySelectorAll(".sec").forEach((s) => s.classList.toggle("active", s.id === "sec-overview"));
+    setSectionTitle();
   }
   const dot = $("#hMain");
   dot.className = "dot " + (m.connected ? "on" : "off");
@@ -126,6 +202,12 @@ function renderHeader() {
   pan.className = "dot " + (m.panic?.enabled ? "on" : "off");
   $("#sStamp").textContent = "v" + (D.version || "?") + " · " + new Date(D.generated_at || Date.now()).toLocaleTimeString();
   if (m.host) $("#sCpu").textContent = "cpu " + m.host.cpuPct + " / " + m.host.hostCpuPct + "% · mem " + m.host.mem.usedPct + "%";
+  setSideState(m);
+  setNavCount("navMinisCount", D.minis?.length);
+  setNavCount("navFlagsCount", D.flagsTotal);
+  setSectionTitle();
+  const mainChip = $("#hMainChip");
+  if (mainChip) mainChip.title = "main whatsapp: " + (m.connected ? "connected" : "disconnected") + " · mode " + (m.mode || "?");
   const hi = $("#hInst");
   if (hi) {
     hi.hidden = !INSTANCE;
@@ -133,7 +215,7 @@ function renderHeader() {
   }
 }
 
-function sparkline(values, color, w = 300, h = 60) {
+function sparkline(values, tone = "accent", w = 300, h = 60) {
   if (!values || !values.length) return '<svg viewBox="0 0 300 60"></svg>';
   if (values.length > 300) values = values.slice(-300);
   if (values.length === 1) values = [values[0], values[0]];
@@ -145,23 +227,23 @@ function sparkline(values, color, w = 300, h = 60) {
     .map((v, i) => `${((i / (values.length - 1)) * w).toFixed(1)},${(h - 3 - ((v - min) / span) * (h - 7)).toFixed(1)}`)
     .join(" ");
   const areaPts = `0,${h - 2} ${pts} ${w},${h - 2}`;
-  return `<svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
-      <polygon points="${areaPts}" fill="${color}" fill-opacity="0.08"/>
-      <polyline points="${pts}" fill="none" stroke="${color}" stroke-width="1.4" stroke-linejoin="round"/>
-      <circle cx="${w}" cy="${(h - 3 - ((last - min) / span) * (h - 7)).toFixed(1)}" r="2.2" fill="${color}"/>
-      <text x="${w - 4}" y="10" fill="${color}" font-size="10" font-family="monospace" text-anchor="end">${last}</text>
+  return `<svg class="spark tone-${tone}" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+      <polygon class="spark-area" points="${areaPts}"/>
+      <polyline class="spark-line" points="${pts}"/>
+      <circle class="spark-dot" cx="${w}" cy="${(h - 3 - ((last - min) / span) * (h - 7)).toFixed(1)}" r="2.2"/>
+      <text class="spark-label" x="${w - 4}" y="10">${last}</text>
     </svg>`;
 }
 
 function bars(data) {
-  if (!data || !data.length) return '<div class="mini">no data yet</div>';
+  if (!data || !data.length) return '<div class="empty">no data yet</div>';
   const max = Math.max(...data.map((x) => x.open)) || 1;
   return data
     .slice(0, 7)
     .map((x) => {
       const pct = Math.max(2, Math.round((x.open / max) * 100));
       const cls = x.open ? "warn" : "ok";
-      return `<div class="bar-row"><span style="width:150px">${esc(x.rule)}</span>
+      return `<div class="bar-row"><span class="bar-label">${esc(x.rule)}</span>
         <div class="bar-track"><div class="bar-fill ${cls}" style="width:${pct}%"></div></div>
         <span class="mut">${x.open}/${x.total} open</span></div>`;
     })
@@ -212,16 +294,17 @@ function setAccess(id, okLabel, badLabel, isOk) {
   const el = $("#" + id);
   if (el) {
     el.textContent = isOk ? okLabel : badLabel;
-    el.style.color = isOk ? "var(--ok)" : "var(--warn)";
+    el.classList.toggle("ok-text", isOk);
+    el.classList.toggle("warn-text", !isOk);
   }
 }
 
 const ovCard = (k, valCell) => `<div class="card"><div class="k">${k}</div><div class="v">${valCell}</div></div>`;
 const numCell = (id) => `<span id="${id}" class="val">—</span><span class="delta" hidden></span>`;
 const txtCell = (id) => `<span id="${id}"></span>`;
-const ovGroup = (title, accent, gid, items) =>
-  `<div class="ov-panel" style="--acc-color:${accent}">
-     <div class="ov-head"><span class="ov-dot" style="background:${accent}"></span><span class="ov-title">${title}</span>
+const ovGroup = (title, tone, gid, items) =>
+  `<div class="panel ov-panel metric-group tone-${tone}">
+     <div class="ov-head"><span class="ov-dot"></span><span class="ov-title">${title}</span>
        <span class="spacer"></span><span class="ov-access" id="ov-g-${gid}">—</span></div>
      <div class="cards">${items}</div>
    </div>`;
@@ -257,25 +340,27 @@ function renderClock() {
 }
 
 const ovSkeleton = () =>
-  `<div class="fleet" id="fleetPanel"></div>
-   <div class="ov-clock">
-     <svg viewBox="0 0 100 100" aria-hidden="true">
-       <circle cx="50" cy="50" r="47" class="face"/>
-       ${OV_TICKS}
-       <g id="ovHr"><line x1="50" y1="50" x2="50" y2="28" class="hand hr"/></g>
-       <g id="ovMin"><line x1="50" y1="50" x2="50" y2="18" class="hand min"/></g>
-       <g id="ovSec"><line x1="50" y1="52" x2="50" y2="12" class="hand sec"/></g>
-       <circle cx="50" cy="50" r="1.6" class="pin"/>
-     </svg>
-     <div id="ovDigits">--:--:--</div>
-     <div class="ov-stamp"><span class="live-dot"></span><span class="mut2">live — auto-updates every second</span></div>
+  `<div class="ov-top">
+     <div class="fleet" id="fleetPanel"></div>
+     <div class="ov-clock">
+       <svg viewBox="0 0 100 100" aria-hidden="true">
+         <circle cx="50" cy="50" r="47" class="face"/>
+         ${OV_TICKS}
+         <g id="ovHr"><line x1="50" y1="50" x2="50" y2="28" class="hand hr"/></g>
+         <g id="ovMin"><line x1="50" y1="50" x2="50" y2="18" class="hand min"/></g>
+         <g id="ovSec"><line x1="50" y1="52" x2="50" y2="12" class="hand sec"/></g>
+         <circle cx="50" cy="50" r="1.6" class="pin"/>
+       </svg>
+       <div id="ovDigits">--:--:--</div>
+       <div class="ov-stamp"><span class="live-dot"></span><span class="mut2">live — auto-updates every second</span></div>
+     </div>
    </div>` +
-  ovGroup("MAIN", "#3b82f6", "main",
+  ovGroup("MAIN", "accent", "main",
     ovCard("status", txtCell("ov-status")) +
     ovCard("mode", txtCell("ov-mode")) +
     ovCard("uptime", txtCell("ov-uptime")) +
     ovCard("pid", txtCell("ov-pid"))) +
-  ovGroup("MESSAGING", "#22c55e", "msg",
+  ovGroup("MESSAGING", "good", "msg",
     ovCard("msgs in", numCell("ov-min")) +
     ovCard("msgs out", numCell("ov-mout")) +
     ovCard("send fails", numCell("ov-fails")) +
@@ -283,41 +368,41 @@ const ovSkeleton = () =>
     ovCard("last send", numCell("ov-lastsend")) +
     ovCard("commands", numCell("ov-cmds")) +
     ovCard("errors / min", numCell("ov-errm"))) +
-  ovGroup("SYSTEM", "#8b949e", "sys",
+  ovGroup("SYSTEM", "neutral", "sys",
     ovCard("bot cpu", numCell("ov-cpub")) +
     ovCard("host cpu", numCell("ov-cpuh")) +
     ovCard("ram", numCell("ov-ram")) +
     ovCard("rss", numCell("ov-rss")) +
     ovCard("heap", numCell("ov-heap")) +
     ovCard("disk free", numCell("ov-disk"))) +
-  ovGroup("MINIS", "#8b5cf6", "minis",
+  ovGroup("MINIS", "violet", "minis",
     ovCard("linked", numCell("ov-minis-total")) +
     ovCard("online", numCell("ov-minis-on")) +
     ovCard("suspended", numCell("ov-minis-susp")) +
     ovCard("open flags", numCell("ov-minis-flags"))) +
-  ovGroup("ERRORS", "#ef4444", "errs",
+  ovGroup("ERRORS", "bad", "errs",
     ovCard("core panic", txtCell("ov-panic")) +
     ovCard("errors / min", numCell("ov-errmin")) +
     ovCard("avg job", numCell("ov-avgjob")) +
-    ovCard("msg fails", numCell("ov-msgfails"))) +
+    ovCard("msgs fails", numCell("ov-msgfails"))) +
   `<div class="charts" id="ovCharts"></div>
-   <div class="panel" style="margin-top:10px"><h2>Flags by rule (open)</h2><div class="bars" id="ovFlagsBars"></div></div>`;
+   <div class="panel mt-10"><h2>Flags by rule (open)</h2><div class="bars" id="ovFlagsBars"></div></div>`;
 
 function buildCharts(s) {
   const last = (f) => s.map((p) => p[f]);
-  const cap = (label, values, color, unit = "") => {
+  const cap = (label, values, tone, unit = "") => {
     const cur = values.length ? values[values.length - 1] : 0;
-    return `<div class="panel chart"><div class="cap"><span>${label}</span><span class="cur">${cur}${unit}</span></div>${sparkline(values, color)}</div>`;
+    return `<div class="panel chart"><div class="cap"><span>${label}</span><span class="cur">${cur}${unit}</span></div>${sparkline(values, tone)}</div>`;
   };
   return [
-    cap("CPU — bot", last("cpuPct"), "#3b82f6", "%"),
-    cap("CPU — host", last("hostCpuPct"), "#8b949e", "%"),
-    cap("RAM", last("mem"), "#22c55e", "%"),
-    cap("RSS", last("rss"), "#3b82f6", " MB"),
-    cap("heap", last("heap"), "#8b949e", " MB"),
-    cap("disk free", last("diskGb"), "#22c55e", " GB"),
-    cap("errors / min", last("errorsMin"), "#ef4444", ""),
-    cap("msg rate", last("rate"), "#a5d6ff", "/min"),
+    cap("CPU — bot", last("cpuPct"), "accent", "%"),
+    cap("CPU — host", last("hostCpuPct"), "neutral", "%"),
+    cap("RAM", last("mem"), "good", "%"),
+    cap("RSS", last("rss"), "accent", " MB"),
+    cap("heap", last("heap"), "neutral", " MB"),
+    cap("disk free", last("diskGb"), "info", " GB"),
+    cap("errors / min", last("errorsMin"), "bad", ""),
+    cap("msg rate", last("rate"), "soft", "/min"),
   ].join("");
 }
 
@@ -347,7 +432,7 @@ function fleetCard(p, key, isSelf) {
   ].filter(Boolean).join(" · ");
   const click = sel ? "" : ` data-act="fleetSwitch" data-name="${escAttr(key)}"`;
   return `<div class="fleet-card ${live ? "on" : "off"} ${sel ? "sel" : ""}"${click} title="${sel ? "" : "open this instance's dashboard"}">
-    <div class="fleet-name">${isSelf ? "● " : ""}${esc(p.name || "?")}<span class="dot ${live ? "on" : "off"}"></span></div>
+    <div class="fleet-name">${isSelf ? '<span class="fleet-self">local</span>' : ""}${esc(p.name || "?")}<span class="dot ${live ? "on" : "off"}"></span></div>
     <div class="fleet-line">${bits}</div>
   </div>`;
 }
@@ -363,7 +448,7 @@ function paintFleet() {
        <span class="mut2">all mains as one</span>
        <span class="spacer"></span>
        ${c.reachable ? `<span class="mini">${c.connected}/${c.reachable} online · ${c.minis} minis · ${c.minisOn} active</span>` : ""}
-       <button class="mini" data-act="fleetRefresh" title="refresh fleet">↻</button>
+       <button class="mini" data-act="fleetRefresh" title="refresh fleet">refresh</button>
      </div>
      <div class="fleet-grid">${fleetCard(FLEET.self, "", true)}${peerCards}</div>`;
 }
@@ -374,6 +459,8 @@ async function switchInstance(name) {
   const next = name && name !== "you" ? name : "";
   if (next === INSTANCE) return;
   INSTANCE = next;
+  OPS = null;
+  OPS_AT = 0;
   const seq = ++switchSeq;
   document.body.classList.remove("inst-in");
   document.body.classList.add("inst-switching");
@@ -409,7 +496,7 @@ async function ensureFleet(force) {
       paintFleet();
     }
   } catch (e) {
-    $("#hApi").textContent = "ERR";
+    setApi("ERR", "off");
     const el = $("#fleetPanel");
     if (el) el.innerHTML = `<div class="fleet-head"><span class="fleet-title">FLEET</span><span class="err-text">unavailable</span></div>`;
   }
@@ -499,8 +586,191 @@ function renderOverview() {
   }
 }
 
+function statRow(label, value, cls = "mini") {
+  return `<div class="toggle-row"><span>${esc(label)}</span><span class="spacer"></span><span class="${esc(cls)}">${esc(value)}</span></div>`;
+}
+
+function renderHealth() {
+  const m = D?.main || {};
+  const c = m.metrics?.counters || {};
+  const pace = m.pacing || {};
+  const cd = m.cooldown || {};
+  const num = (v) => String(v ?? 0);
+  const rows = (pairs) => pairs.map(([label, value]) => statRow(label, value)).join("");
+  const body = $("#hlBody");
+  if (!body) return;
+  body.innerHTML =
+    `<div class="panel"><h2>Response &amp; cooldown</h2>` +
+    rows([
+      ["typing shown", num(pace.shown)],
+      ["typing skipped", num(pace.skipped)],
+      ["avg pacing delay", `${num(pace.avgDelayMs)} ms`],
+      ["pacing active now", pace.active ? "yes" : "no"],
+      ["cooldown active users", num(cd.active)],
+      ["cooldown tracked users", num(cd.tracked)],
+      ["cooldown window", `${Math.round((cd.windowMs ?? 5000) / 1000)} s`],
+    ]) +
+    `</div>` +
+    `<div class="panel"><h2>AI requests</h2>` +
+    rows([
+      ["calls", num(c.ai_calls)],
+      ["ok", num(c.ai_calls_ok)],
+      ["413 payload errors", num(c.ai_error_413)],
+      ["LM Studio errors", num(c.ai_error_lmstudio)],
+      ["Groq errors", num(c.ai_error_groq)],
+      ["#chat errors", num(c.ai_chat_error)],
+      ["chatbot errors", num(c.ai_chatbot_error)],
+    ]) +
+    `<div class="note mt-6">Counters are in-memory since the last process start. No prompt or message text is stored here.</div>` +
+    `</div>`;
+  const stat = $("#hlStat");
+  if (stat) stat.textContent = `sampled ${fmtTime(D?.generated_at || Date.now())}`;
+}
+
+async function renderStorage(force = false) {
+  const body = $("#soBody");
+  if (!body) return;
+  const ops = await loadOps(force);
+  const s = ops?.storage;
+  if (!s) {
+    body.innerHTML = '<div class="empty">storage snapshot unavailable.</div>';
+    return;
+  }
+  const rows = (pairs) => pairs.map(([label, value]) => statRow(label, value)).join("");
+  const backups = (s.backups || [])
+    .map((b) => `<tr><td><code>${esc(b.name)}</code></td><td class="num">${fmtBytes(b.bytes)}</td><td class="num">${fmtAge(b.ts)}</td></tr>`)
+    .join("");
+  body.innerHTML =
+    `<div class="panel"><h2>BotKV</h2>` +
+    rows([
+      ["backend", s.backend || "—"],
+      ["remote keys", String(s.remoteKeys ?? 0)],
+      ["local keys", String(s.localKeys ?? 0)],
+      ["disk warn", s.diskWarnMb ? `${s.diskWarnMb} MB` : "default"],
+      ["disk panic", s.diskPanicMb ? `${s.diskPanicMb} MB` : "default"],
+    ]) +
+    `</div>` +
+    `<div class="panel"><h2>Media cache</h2>` +
+    rows([
+      ["tracked files", String(s.mediaFiles ?? 0)],
+      ["tracked bytes", fmtBytes(s.mediaBytes)],
+      ["total cap", fmtBytes(s.mediaCapBytes)],
+    ]) +
+    `<div class="note mt-6">Main/media files live under <code>media/main</code>. This view is read-only.</div>` +
+    `</div>` +
+    `<div class="panel"><h2>Recent backups</h2>` +
+    (backups
+      ? `<table><tr><th>file</th><th>size</th><th>age</th></tr>${backups}</table>`
+      : '<div class="empty">no backups yet — use “backup now” in Remote control.</div>') +
+    `</div>`;
+  const stat = $("#soStat");
+  if (stat) stat.textContent = `snapshot ${fmtTime(ops.generated_at)}`;
+}
+
+async function renderConsent(force = false) {
+  const body = $("#coBody");
+  if (!body) return;
+  const ops = await loadOps(force);
+  const c = ops?.consent;
+  if (!c) {
+    body.innerHTML = '<div class="empty">consent snapshot unavailable.</div>';
+    return;
+  }
+  const rows = (pairs) => pairs.map(([label, value, cls]) => statRow(label, value, cls)).join("");
+  const staleCls = (c.staleRegistrations ?? 0) > 0 || (c.staleConsents ?? 0) > 0 ? "warn-text" : "mini";
+  body.innerHTML =
+    `<div class="panel"><h2>Legal versions</h2>` +
+    rows([
+      ["terms hash", String(c.termsHash || "—")],
+      ["privacy hash", String(c.privacyHash || "—")],
+    ]) +
+    `<div class="note mt-6">A hash change means <code>#register &lt;Name&gt; accept</code> is required again.</div>` +
+    `</div>` +
+    `<div class="panel"><h2>Registrations</h2>` +
+    rows([
+      ["registered", String(c.registered ?? 0)],
+      ["stale registrations", String(c.staleRegistrations ?? 0), staleCls],
+      ["consents", String(c.consents ?? 0)],
+      ["stale consents", String(c.staleConsents ?? 0), staleCls],
+      ["#pr / #dm pending", String(c.pending?.selfRoles ?? 0)],
+      ["join requests", String(c.pending?.joinRequests ?? 0)],
+      ["setup tokens", String(c.pending?.setupTokens ?? 0)],
+      ["kv rows inspected", c.kvAvailable ? "yes" : "no"],
+    ]) +
+    `</div>`;
+  const stat = $("#coStat");
+  if (stat) stat.textContent = `snapshot ${fmtTime(ops.generated_at)}`;
+}
+
+async function renderInbox(force = false) {
+  const body = $("#inBody");
+  if (!body) return;
+  const ops = await loadOps(force);
+  const box = ops?.inbox;
+  if (!box) {
+    body.innerHTML = '<div class="empty">inbox snapshot unavailable.</div>';
+    return;
+  }
+  const rows = (pairs) => pairs.map(([label, value, cls]) => statRow(label, value, cls)).join("");
+  const t = box.tickets || {};
+  const table = (head, items, cols) =>
+    items.length
+      ? `<table><tr>${head.map((h) => `<th>${esc(h)}</th>`).join("")}</tr>${items.join("")}</table>`
+      : '<div class="empty">nothing open here.</div>';
+  const approvals = (box.approvalRows || []).map((a) =>
+    `<tr><td><code>${esc(a.kind)}</code></td><td>${esc(a.id)}</td><td>${esc(a.group)}</td><td class="num">${fmtAge(a.ts)}</td></tr>`
+  );
+  const tickets = (box.ticketRows || []).map((x) =>
+    `<tr><td><code>${esc(x.kind)}</code></td><td><code>${esc(x.id)}</code></td><td>${esc(x.category)}</td><td>${esc(x.status)}</td><td class="num">${fmtAge(x.ts)}</td></tr>`
+  );
+  const votes = (box.voteRows || []).map((v) =>
+    `<tr><td>${esc(v.id)}</td><td class="num">${esc(v.yes)}</td><td class="num">${esc(v.no)}</td><td class="num">${fmtAge(v.ts)}</td></tr>`
+  );
+  const busy = (t.open ?? 0) + (box.approvalsPending ?? 0) + (box.banVotesOpen ?? 0) > 0 ? "warn-text" : "mini";
+  body.innerHTML =
+    `<div class="panel"><h2>Open queues</h2>` +
+    rows([
+      ["#pr / #dm approvals", String(box.approvalsPending ?? 0), busy],
+      ["join requests", String(box.joinRequests ?? 0)],
+      ["setup tokens", String(box.setupTokens ?? 0)],
+      ["tickets open", String(t.open ?? 0)],
+      ["tickets answered", String(t.answered ?? 0)],
+      ["tickets closed", String(t.closed ?? 0)],
+      ["SLA breached", String(t.slaBreached ?? 0), (t.slaBreached ?? 0) > 0 ? "warn-text" : "mini"],
+      ["SLA minutes", String(t.slaMinutes ?? 0)],
+      ["ban votes open", String(box.banVotesOpen ?? 0), busy],
+    ]) +
+    `</div>` +
+    `<div class="panel"><h2>Pending approvals</h2>` +
+    table(["command", "user", "group", "age"], approvals) +
+    `</div>` +
+    `<div class="panel"><h2>Open &amp; answered tickets</h2>` +
+    table(["kind", "id", "category", "status", "age"], tickets) +
+    `</div>` +
+    `<div class="panel"><h2>Ban votes</h2>` +
+    table(["user", "yes", "no", "age"], votes) +
+    `<div class="note mt-6">Read-only. Approve in the group with <code>#approve</code> / <code>#cancel</code>, answer tickets with <code>#answer</code>, vote with <code>#banvote yes|no</code>.</div>` +
+    `</div>`;
+  const stat = $("#inStat");
+  if (stat) stat.textContent = `snapshot ${fmtTime(ops.generated_at)}`;
+}
+
+function renderMiniStats(minis) {
+  const el = $("#miStats");
+  if (!el) return;
+  const online = minis.filter((x) => x.status === "connected").length;
+  const suspended = minis.filter((x) => x.status === "suspended").length;
+  const flags = minis.reduce((a, x) => a + (x.openFlags || 0), 0);
+  el.innerHTML =
+    `<div class="stat"><span class="stat-k">linked</span><b>${minis.length}</b><span class="stat-sub">total minis</span></div>` +
+    `<div class="stat"><span class="stat-k">online</span><b class="ok-text">${online}</b><span class="stat-sub">connected now</span></div>` +
+    `<div class="stat"><span class="stat-k">suspended</span><b class="${suspended ? "warn-text" : ""}">${suspended}</b><span class="stat-sub">paused minis</span></div>` +
+    `<div class="stat"><span class="stat-k">open flags</span><b class="${flags ? "err-text" : ""}">${flags}</b><span class="stat-sub">needs review</span></div>`;
+}
+
 function renderMinis() {
   const minis = D?.minis || [];
+  renderMiniStats(minis);
 
   const via = $("#tVia");
   const prev = via.value || "";
@@ -515,8 +785,8 @@ function renderMinis() {
       const sel = x.number === selMini ? ' class="sel"' : "";
       const sus =
         x.status === "suspended"
-          ? `<button data-act="unsuspend" data-num="${esc(x.number)}" class="secondary">unsuspend</button>`
-          : `<button data-act="suspend" data-num="${esc(x.number)}" class="secondary">suspend</button>`;
+          ? `<button data-act="unsuspend" data-num="${esc(x.number)}">unsuspend</button>`
+          : `<button data-act="suspend" data-num="${esc(x.number)}">suspend</button>`;
       const pct = x.threshold ? Math.min(100, Math.round((x.score / x.threshold) * 100)) : 0;
       const fillCls = pct >= 100 ? "dang" : pct >= 50 ? "warnv" : "";
       const reason = x.suspendReason ? ` <span class="warn-text">(${esc(x.suspendReason)})</span>` : "";
@@ -526,9 +796,9 @@ function renderMinis() {
         <td>${x.openFlags ?? 0}</td>
         <td>${fmtTime(x.lastSeen)}</td>
         <td class="row-actions">
-          <button data-act="detail" data-num="${esc(x.number)}" class="secondary">details</button>
+          <button data-act="detail" data-num="${esc(x.number)}">details</button>
           ${sus}
-          <button data-act="respawn" data-num="${esc(x.number)}" class="secondary">respawn</button>
+          <button data-act="respawn" data-num="${esc(x.number)}">respawn</button>
           <button class="danger" data-act="remove" data-num="${esc(x.number)}">remove</button>
         </td></tr>`;
     })
@@ -536,19 +806,19 @@ function renderMinis() {
 
   const invPanel = ROLE === "creator"
     ? `<div class="panel"><h2>Invite links <span class="mut">(self-service pairing — no #pair DM needed)</span></h2>
-      <div class="toolbar" style="margin-bottom:8px">
-        <input id="invLabel" placeholder="label (this invite is for?)" style="width:220px"/>
+      <div class="toolbar mb-8">
+        <input id="invLabel" class="w-200" placeholder="label (this invite is for?)"/>
         <button class="primary" data-act="inviteCreate">＋ create invite link</button>
         <span class="spacer"></span>
         <span class="mini mut">~24 h · revocable anytime · survives restarts</span>
-      </div>${INVITES.length ? invitesHtml() : '<div class="mini">no invite links yet — create one and share the URL; the person types their number and the pairing code appears right on the page.</div>'}</div>`
+      </div>${INVITES.length ? invitesHtml() : '<div class="empty">no invite links yet — create one and share the URL; the person types their number and the pairing code appears right on the page.</div>'}</div>`
     : "";
 
   $("#miBody").innerHTML =
-    `<div class="panel"><h2>Onyx Minis <span class="mut">(${minis.length})</span></h2>` +
+    `<div class="panel"><h2>Onyx Minis (${minis.length})</h2>` +
     (minis.length
       ? `<table><tr><th>mini</th><th>status</th><th>score / threshold</th><th>flags</th><th>seen</th><th></th></tr>${rows}</table>`
-      : '<div class="mini">no Onyx Minis linked — use an invite link (below) or run #pair in a DM to add one.</div>') +
+      : '<div class="empty">no Onyx Minis linked — use an invite link (below) or run #pair in a DM to add one.</div>') +
     `</div>${invPanel}<div id="miDetail"></div>`;
 
   ensureInvites();
@@ -602,7 +872,7 @@ function invitesHtml() {
     return `<div class="invite-row">
       <div class="invite-t"><b>${esc(i.label || "untitled")}</b> <code>${esc(i.token.slice(0, 8))}…</code> ${state}</div>
       <div class="mini mut">created ${fmtTime(i.created)} · expires ${fmtTime(i.expires)} · used ${i.used}×</div>
-      <div class="invite-acts"><button data-act="inviteCopy" data-token="${esc(i.token)}" class="secondary">copy link</button>
+      <div class="invite-acts"><button data-act="inviteCopy" data-token="${esc(i.token)}">copy link</button>
       <button class="danger" data-act="inviteRevoke" data-token="${esc(i.token)}">revoke</button></div>
     </div>`;
   }).join("");
@@ -629,12 +899,12 @@ function renderMiniDetail() {
     })
     .join("");
   body.innerHTML =
-    `<div class="toolbar" style="margin-top:10px"><b>${esc(selMini)}</b>
+    `<div class="toolbar mt-10"><b>${esc(selMini)}</b>
       <span class="mut">${records.filter((r) => !r.resolved).length} open · ${records.length} total</span>
       <span class="spacer"></span>
-      <button data-act="resolveall" data-num="${esc(selMini)}" class="secondary">resolve all open</button>
-      <button onclick="document.querySelector('[data-nav=flags]').click()" class="secondary">flag feed</button>
-    </div>${recs || '<div class="mini">no flags for this mini.</div>'}`;
+      <button data-act="resolveall" data-num="${esc(selMini)}">resolve all open</button>
+      <button onclick="document.querySelector('[data-nav=flags]').click()">flag feed</button>
+    </div>${recs || '<div class="empty">no flags for this mini.</div>'}`;
 }
 
 function renderFlags() {
@@ -658,7 +928,7 @@ function renderFlags() {
     .filter((r) => (!qRule || r.rule === qRule) && (!qSev || r.severity === qSev) && (qRes === "" || String(r.resolved) === qRes))
     .map((r) => {
       const badge = r.resolved ? '<span class="badge resolved">resolved</span>' : `<span class="badge ${esc(r.severity)}">${esc(r.severity)}</span>`;
-      const scopeBadge = r.scope === "user" ? '<span class="badge vio">user</span>' : '<span class="badge vio">mini</span>';
+      const scopeBadge = r.scope === "user" ? '<span class="badge scope-user">user</span>' : '<span class="badge scope-mini">mini</span>';
       const btn = r.resolved ? "" : `<button class="primary" data-act="resolve" data-num="${esc(r.number)}" data-id="${esc(r.id)}">resolve</button>`;
       return `<tr><td class="num">${fmtTime(r.ts)}</td><td class="num">${esc(r.number)}</td>
         <td>${scopeBadge}</td><td><b>${esc(r.rule)}</b></td><td>${badge} ${r.weight}</td><td>${esc(r.chatType)}</td>
@@ -677,17 +947,22 @@ function renderFlags() {
     .join("");
 
   $("#flBody").innerHTML =
-    `<div class="panel"><h2>Flagged users <span class="mut">(${openUsers.size})</span></h2>` +
-    (userRows || '<div class="mini">no open flags from regular users.</div>') +
+    `<div class="panel"><h2>Flagged users (${openUsers.size})</h2>` +
+    (userRows || '<div class="empty">no open flags from regular users.</div>') +
     `</div>` +
-    `<div class="panel"><h2>Flag records <span class="mut">(${fl.totalRecords} total · ${fl.resolvedTotal} resolved · ${fl.byScope?.user ?? 0} user / ${fl.byScope?.mini ?? 0} mini)</span></h2>` +
+    `<div class="panel"><h2>Flag records (${fl.totalRecords} total · ${fl.resolvedTotal} resolved · ${fl.byScope?.user ?? 0} user / ${fl.byScope?.mini ?? 0} mini)</h2>` +
     (rows ? `<table><tr><th>when</th><th>number</th><th>scope</th><th>rule</th><th>sev / w</th><th>type</th><th>text</th><th></th></tr>${rows}</table>`
-      : '<div class="mini">no flags match the filters.</div>') +
+      : '<div class="empty">no flags match the filters.</div>') +
     `</div>`;
 }
 
 function logLine(e) {
   if (e?.ts && e.ts < logSince) return;
+  const level = String(e?.level || "info").toLowerCase();
+  if (!logLevels.has(level)) {
+    logLevels.add(level);
+    syncLogLevels();
+  }
   LOG.push(e);
   if (LOG.length > 600) LOG.splice(0, LOG.length - 600);
   if (logsPaused) {
@@ -695,6 +970,26 @@ function logLine(e) {
     return;
   }
   if (!document.hidden) renderLogs();
+}
+
+function logBucket(e) {
+  return String(e?.level || "info").toLowerCase();
+}
+
+function syncLogLevels() {
+  const sel = $("#lgLevel");
+  if (!sel) return;
+  const levels = [...logLevels].sort();
+  const key = levels.join("|");
+  if (sel.dataset.levels === key) return;
+  sel.dataset.levels = key;
+  sel.innerHTML = `<option value="">all levels</option>` +
+    levels.map((l) => `<option value="${esc(l)}">${esc(l)}</option>`).join("");
+  if (logLevel && logLevels.has(logLevel)) sel.value = logLevel;
+  else {
+    logLevel = "";
+    sel.value = "";
+  }
 }
 
 function scrollAtBottom(el) {
@@ -716,6 +1011,7 @@ function updateLogStatus() {
   const parts = [];
   if (logsPaused) parts.push("paused");
   parts.push(LOG.length + " buffered");
+  if (logLevel) parts.push(logLevel);
   if (logFilter) parts.push("filtered");
   st.textContent = parts.join(" · ");
 }
@@ -727,8 +1023,9 @@ function renderLogs(forceScroll) {
   let html = "";
   for (const e of LOG) {
     const txt = String(e.text || "");
+    if (logLevel && logBucket(e) !== logLevel) continue;
     if (logFilter && txt.toLowerCase().indexOf(logFilter) < 0) continue;
-    html += `<div class="log ${esc(e.level || "")}"><span class="lt">${fmtTime(e.ts)}</span>${esc(txt)}</div>`;
+    html += `<div class="log ${esc(String(e.level || "").toLowerCase())}"><span class="lt">${fmtTime(e.ts)}</span>${esc(txt)}</div>`;
   }
   if (!html) html = '<div class="log placeholder">waiting for console stream…</div>';
   el.innerHTML = html;
@@ -742,8 +1039,8 @@ async function openLogStream() {
   const back = await action("logs.tail", { n: 150 });
   if (back?.ok && back.data) {
     const tss = back.data.map((x) => x.ts || 0);
-    if (tss.length) logSince = Math.max(...tss, logSince);
     back.data.forEach(logLine);
+    if (tss.length) logSince = Math.max(...tss, logSince);
   }
   es = new EventSource("/api/events?token=" + encodeURIComponent(TOK));
   es.onmessage = (ev) => {
@@ -764,11 +1061,13 @@ async function renderAudit() {
         <td class="mut">${esc(a.meta ? JSON.stringify(a.meta).slice(0, 60) : "")}</td></tr>`;
     })
     .join("");
+  const auStat = $("#auStat");
+  if (auStat) auStat.textContent = `${AU?.length ?? 0} entries`;
   $("#auBody").innerHTML =
-    `<div class="panel"><h2>Audit trail <span class="mut">(${AU?.length ?? 0})</span></h2>` +
+    `<div class="panel"><h2>Audit trail (${AU?.length ?? 0})</h2>` +
     (rows
       ? `<table><tr><th>when</th><th>action</th><th>actor</th><th>target</th><th>chat</th><th>meta</th></tr>${rows}</table>`
-      : '<div class="mini">no audit entries.</div>') +
+      : '<div class="empty">no audit entries.</div>') +
     `</div>`;
 }
 
@@ -797,13 +1096,16 @@ async function termRun(line) {
 let LAST_PAIR = null;
 
 let rcCompose = { chat: "", via: "", body: "" };
+let rcChatQ = "";
+let rcSending = false;
+let OUTBOX = [];
 let CHATS = [];
 let CHATS_AT = 0;
 
 function uiBusy() {
   const ae = document.activeElement;
   if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT" || ae.isContentEditable)) return true;
-  const region = document.querySelector(".composer, .msglog");
+  const region = document.querySelector(".composer, .msglog, .wa");
   return !!(region && region.matches(":hover"));
 }
 
@@ -845,21 +1147,15 @@ async function ensureRecent(force) {
   }
 }
 
-function chatLabel(c) {
-  if (!c) return "";
-  const name = c.name ? c.name : c.kind === "group" ? "group" : c.number;
-  return c.kind === "group" ? `👥 ${esc(name)} · ${esc(c.number)}` : `💬 ${esc(name)}`;
-}
-
 function updateRcHint() {
-  const c = CHATS.find((x) => x.jid === rcCompose.chat);
+  const c = waChats().find((x) => x.jid === rcCompose.chat);
   const hint = $("#rcMsgHint");
   if (!hint) return;
   hint.innerHTML = c
-    ? `➡ ${chatLabel(c)}${c.kind === "group" ? ' — <span class="warn-text">group, every member will see this</span>' : ""}`
+    ? `➡ ${esc(waChatName(c))}${c.kind === "group" || c.kind === "broadcast" ? ' — <span class="warn-text">every recipient will see this</span>' : ""} · Enter sends`
     : rcCompose.chat
-      ? `➡ ${esc(rcCompose.chat)}`
-      : "pick a chat from the list (or type a number), write, send.";
+      ? `➡ ${esc(rcCompose.chat)} · Enter sends`
+      : "Pick a chat, then write. Enter sends, Shift+Enter adds a line.";
 }
 
 function chatDisplayName(m) {
@@ -873,6 +1169,272 @@ function msgGroupLabel(m) {
   if (c || m.name) return sess + `${esc(chatDisplayName(m))} · <code>${esc(c?.number || (m.jid || m.number || "").split("@")[0])}</code>`;
   const num = esc((m.jid || m.number || "").split("@")[0] || "?");
   return sess + `${m.kind === "group" ? "group" : "dm"} · <code>${num}</code>`;
+}
+
+function chatKindOf(c) {
+  if (c?.kind === "group") return "group";
+  if (c?.kind === "broadcast") return "broadcast";
+  return "dm";
+}
+
+function waChatName(c) {
+  if (!c) return "";
+  return c.name || (c.kind === "group" ? "Group" : c.kind === "broadcast" ? "Broadcast" : c.number || "chat");
+}
+
+function waAvatar(name, kind) {
+  const glyph = kind === "group" ? "👥" : kind === "broadcast" ? "📢" : "💬";
+  const initial = String(name || "").replace(/[^a-z0-9]/gi, "").charAt(0).toUpperCase();
+  return `<span class="wa-av wa-av--${kind}" aria-hidden="true">${esc(initial || glyph)}</span>`;
+}
+
+function waChats() {
+  const by = new Map();
+  for (const c of CHATS) {
+    if (!c?.jid) continue;
+    by.set(c.jid, {
+      jid: c.jid,
+      kind: chatKindOf(c),
+      number: c.number || c.jid.split("@")[0],
+      name: c.name || null,
+      ts: Number(c.ts) || 0,
+      last: null,
+      count: 0,
+      blocked: 0,
+      session: "",
+    });
+  }
+  for (const m of RMESS) {
+    const jid = m.jid || (m.number ? m.number + "@s.whatsapp.net" : "");
+    if (!jid) continue;
+    let row = by.get(jid);
+    if (!row) {
+      row = {
+        jid,
+        kind: chatKindOf(m),
+        number: m.number || jid.split("@")[0],
+        name: m.name || null,
+        ts: 0,
+        last: null,
+        count: 0,
+        blocked: 0,
+        session: "",
+      };
+      by.set(jid, row);
+    }
+    row.count++;
+    if (!row.name && m.name) row.name = m.name;
+    if (m.blocked) row.blocked++;
+    if (!row.last || Number(m.ts) >= Number(row.last.ts)) row.last = m;
+    if (Number(m.ts) > row.ts) row.ts = Number(m.ts);
+    if (m.session && m.session !== "main" && !row.session) row.session = m.session;
+  }
+  return [...by.values()].sort((a, b) => b.ts - a.ts);
+}
+
+function waThreadRows(jid) {
+  return RMESS.filter((m) => (m.jid || (m.number ? m.number + "@s.whatsapp.net" : "")) === jid).slice().reverse();
+}
+
+function waChatCountText() {
+  const rows = waChats();
+  if (!rows.length) return "↻ sync to load chats";
+  const groups = rows.filter((c) => c.kind === "group").length;
+  return `${rows.length} chat${rows.length > 1 ? "s" : ""}${groups ? ` · ${groups} group${groups > 1 ? "s" : ""}` : ""}`;
+}
+
+function waChatListHtml() {
+  const q = rcChatQ.trim().toLowerCase();
+  const rows = waChats().filter((c) => !q || `${waChatName(c)} ${c.number}`.toLowerCase().includes(q));
+  if (!rows.length) {
+    return `<div class="wa-list-empty">${rcChatQ ? "no chat matches that search" : "no chats yet — press sync"}</div>`;
+  }
+  return rows.map((c) => {
+    const active = c.jid === rcCompose.chat;
+    const last = c.last;
+    const body = last ? String(last.body || (last.media ? "media" : "—")) : "no messages in the RAM window";
+    const preview = last?.fromMe ? `You: ${body}` : body;
+    const time = c.ts ? fmtClock(c.ts) : "";
+    return `<button type="button" class="wa-chat${active ? " active" : ""}" data-rc="pickchat" data-jid="${escAttr(c.jid)}" aria-current="${active ? "true" : "false"}">
+      ${waAvatar(waChatName(c), c.kind)}
+      <span class="wa-chat-main">
+        <span class="wa-chat-top"><span class="wa-chat-name">${esc(waChatName(c))}</span><time class="wa-chat-time">${esc(time)}</time></span>
+        <span class="wa-chat-sub">${esc(preview)}${c.blocked ? ` <span class="wa-chat-block">🔒 ${c.blocked}</span>` : ""}</span>
+      </span>
+    </button>`;
+  }).join("");
+}
+
+function renderWaChats() {
+  const list = $("#waChatList");
+  if (list) {
+    const top = list.scrollTop;
+    list.innerHTML = waChatListHtml();
+    list.scrollTop = top;
+  }
+  const cc = $("#rcChatCount");
+  if (cc) cc.textContent = waChatCountText();
+}
+
+function dayLabel(ts) {
+  const d = new Date(ts);
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const that = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((today - that) / 86400000);
+  if (diff === 0) return "Today";
+  if (diff === 1) return "Yesterday";
+  return d.toLocaleDateString();
+}
+
+function pruneOutbox() {
+  const cutoff = Date.now() - 120000;
+  OUTBOX = OUTBOX.filter((o) => o.state === "sending" || o.ts >= cutoff).slice(-40);
+}
+
+function reconcileOutbox(jid) {
+  pruneOutbox();
+  const logs = RMESS.filter((m) => m.fromMe && (m.jid || "") === jid);
+  OUTBOX = OUTBOX.filter((o) => {
+    if (o.jid !== jid || o.state !== "sent") return true;
+    return !logs.some((m) => m.body === o.text && Number(m.ts) >= o.ts - 60000);
+  });
+}
+
+function waBubble(m) {
+  const fromMe = !!m.fromMe;
+  const ts = Number(m.ts) || Date.now();
+  const sess = m.session && m.session !== "main" ? `<span class="wa-sess">${esc(m.session)}</span>` : "";
+  const media = m.media ? mlMediaWrap(m) : "";
+  const text = m.body ? `<span class="wa-text">${esc(m.body)}</span>` : "";
+  const blocked = m.blocked ? `<span class="wa-blocked">🔒 ${esc(m.blocked)}</span>` : "";
+  const status = m._failed
+    ? `<span class="wa-ack wa-ack--fail" title="send failed">✕</span>`
+    : m._pending
+      ? `<span class="wa-ack wa-ack--pending" title="sending…">⏳</span>`
+      : fromMe
+        ? `<span class="wa-ack" title="sent from the bot account">✓✓</span>`
+        : "";
+  return `<div class="wa-msg ${fromMe ? "wa-msg--out" : "wa-msg--in"}${m.blocked ? " wa-msg--blocked" : ""}">
+    <div class="wa-bubble${m._pending ? " wa-bubble--pending" : ""}${m._failed ? " wa-bubble--failed" : ""}">
+      ${sess}${media}${text}${blocked}
+      <span class="wa-meta"><time datetime="${new Date(ts).toISOString()}">${fmtClock(ts)}</time>${status}</span>
+    </div>
+  </div>`;
+}
+
+function waThreadHtml() {
+  const jid = rcCompose.chat;
+  if (!jid) {
+    return '<div class="wa-empty">Select a chat to open the thread. Messages stay in RAM only and are cleared on restart.</div>';
+  }
+  reconcileOutbox(jid);
+  const logs = waThreadRows(jid);
+  const pending = OUTBOX.filter((o) => o.jid === jid).map((o) => ({
+    ...o,
+    body: o.text,
+    fromMe: true,
+    _pending: o.state === "sending",
+    _failed: o.state === "error",
+  }));
+  if (!logs.length && !pending.length) {
+    const row = waChats().find((c) => c.jid === jid);
+    return `<div class="wa-empty">No messages from ${esc(row ? waChatName(row) : jid.split("@")[0])} are in the RAM window yet. The composer still sends.</div>`;
+  }
+  let day = "";
+  return [...logs, ...pending].map((m) => {
+    const ts = Number(m.ts) || Date.now();
+    const d = new Date(ts).toDateString();
+    let sep = "";
+    if (d !== day) {
+      day = d;
+      sep = `<div class="wa-day"><span>${esc(dayLabel(ts))}</span></div>`;
+    }
+    return sep + waBubble(m);
+  }).join("");
+}
+
+function waHeadHtml() {
+  const jid = rcCompose.chat;
+  if (!jid) {
+    return `<div class="wa-head-id">${waAvatar("bot", "dm")}<div class="wa-head-text"><div class="wa-head-name">Messages as the bot</div><div class="wa-head-sub">Pick a chat on the left to open the thread.</div></div></div>`;
+  }
+  const c = waChats().find((x) => x.jid === jid);
+  const name = c ? waChatName(c) : jid.split("@")[0];
+  const kind = c ? c.kind : jid.endsWith("@g.us") ? "group" : "dm";
+  const number = c?.number || jid.split("@")[0];
+  const count = waThreadRows(jid).length;
+  const kindLabel = kind === "group" ? "group" : kind === "broadcast" ? "broadcast list" : "direct message";
+  return `<div class="wa-head-id">${waAvatar(name, kind)}<div class="wa-head-text">
+      <div class="wa-head-name">${esc(name)}</div>
+      <div class="wa-head-sub">${kindLabel} · <code>${esc(number)}</code> · ${count} in RAM</div>
+    </div></div>
+    <div class="wa-head-actions">
+      <span class="badge ${kind === "group" ? "scope-mini" : "scope-user"}">${kind}</span>
+      <button type="button" data-rc="refreshchats" class="mini" title="reload the recent-chat list">↻ sync</button>
+    </div>`;
+}
+
+function renderWaThread() {
+  const head = $("#waHead");
+  if (head) head.innerHTML = waHeadHtml();
+  const thread = $("#waThread");
+  if (!thread) return;
+  const key = rcCompose.chat || "none";
+  const bottom = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 48;
+  const top = thread.scrollTop;
+  thread.innerHTML = waThreadHtml();
+  if (key === thread.dataset.jid && !bottom) thread.scrollTop = top;
+  else thread.scrollTop = thread.scrollHeight;
+  thread.dataset.jid = key;
+}
+
+async function sendRcMessage() {
+  if (rcSending) return;
+  const to = rcCompose.chat;
+  const text = (rcCompose.body || "").trim();
+  if (!to) { toast("pick a chat first", "err"); return; }
+  if (!text) { toast("type a message", "err"); return; }
+  const isGroup = to.endsWith("@g.us") || to.endsWith("@broadcast");
+  if (isGroup && !window.confirm("Send to this group/broadcast as the bot? Every recipient will see it.")) return;
+  rcSending = true;
+  const entry = {
+    id: "o" + Date.now() + ":" + Math.random().toString(36).slice(2, 7),
+    jid: to,
+    text,
+    via: rcCompose.via || "",
+    ts: Date.now(),
+    state: "sending",
+  };
+  OUTBOX.push(entry);
+  rcCompose.body = "";
+  const cb = $("#rcMsgBody");
+  if (cb) cb.value = "";
+  renderWaThread();
+  renderWaChats();
+  let j = null;
+  try {
+    j = await doAction("send.chat", { to, text, mini: entry.via, via: entry.via });
+  } catch (err) {
+    j = { ok: false, error: err?.message || "network error" };
+  }
+  entry.state = j?.ok ? "sent" : "error";
+  entry.ts = Date.now();
+  if (j?.ok) {
+    toast(`📤 sent as bot → ${esc(to.split("@")[0])}${entry.via ? " via " + esc(entry.via) : ""}`, "");
+  } else {
+    entry.error = j?.error || "not sent";
+    toast(`✘ ${esc(entry.error)}`, "err");
+    rcCompose.body = text;
+    const cb2 = $("#rcMsgBody");
+    if (cb2) cb2.value = text;
+  }
+  rcSending = false;
+  renderWaThread();
+  renderWaChats();
+  ensureChats(true);
+  ensureRecent(true);
+  refresh();
 }
 
 let ML = { view: "home", coll: "group", jid: "" };
@@ -954,7 +1516,7 @@ async function openMlPreview(key, name) {
   ov.hidden = false;
   const box = $("#mlPrevMedia");
   const t = $("#mlPrevMeta");
-  if (box) box.innerHTML = `<div class="mini mut" style="padding:18px">loading…</div>`;
+  if (box) box.innerHTML = '<div class="state state--loading w-full">loading…</div>';
   if (t) t.textContent = name || "";
   try {
     const med = await mlBlob(key);
@@ -969,7 +1531,7 @@ async function openMlPreview(key, name) {
     if (t && nm) t.textContent = nm;
   } catch (err) {
     if (!ov || ov.hidden) return;
-    if (box) box.innerHTML = `<div class="mini mut" style="padding:18px">media unavailable (bytes are cleared on restart)</div>`;
+    if (box) box.innerHTML = '<div class="state state--error w-full">media unavailable (bytes are cleared on restart)</div>';
     if (t) t.textContent = "";
   }
 }
@@ -1004,7 +1566,7 @@ function mlHomeHtml() {
   };
   const ok = mk("group", "👥", "Groups", "chats");
   const dm = mk("dm", "💬", "Direct messages", "conversations");
-  const empty = groups.size ? "" : '<div class="mini mut">waiting for the first messages… (RAM only, cleared on restart)</div>';
+  const empty = groups.size ? "" : '<div class="empty">waiting for the first messages… (RAM only, cleared on restart)</div>';
   return `<div class="mlcards">${ok}${dm}</div>${empty}`;
 }
 
@@ -1031,13 +1593,13 @@ function mlListHtml() {
               </button>`;
             })
             .join("")
-        : '<div class="mini mut">no ' + (coll === "group" ? "group" : "dm") + ' activity in the log yet…</div>'
+        : '<div class="empty">no ' + (coll === "group" ? "group" : "dm") + ' activity in the log yet…</div>'
     }</div>`;
 }
 
 function mlMsgsHtml() {
   const rows = RMESS.filter((m) => msgKey(m) === ML.jid);
-  if (!rows.length) return '<div class="mini mut">that conversation left the log window…</div>';
+  if (!rows.length) return '<div class="empty">that conversation left the log window…</div>';
   const m0 = rows[0];
   const sess = m0.session && m0.session !== "main" ? `<span class="mlrow-sess">${esc(m0.session)}</span>` : "";
   const num = (m0.jid || m0.number || "").split("@")[0];
@@ -1082,6 +1644,8 @@ function rcSig() {
     D.userFlags, D.minis && D.minis.map((x) => [x.number, x.status]),
     CHATS.map((c) => [c.jid, c.name, c.ts, c.kind]),
     RMESS.map((x) => [x.id, x.jid, x.session, x.body, x.blocked, x.fromMe, x.ts, x.mediaInfo?.ready || 0]),
+    rcCompose.chat,
+    OUTBOX.map((o) => [o.id, o.state]),
     ML.view, ML.coll, ML.jid,
     LAST_PAIR && (LAST_PAIR.code || LAST_PAIR.error || LAST_PAIR.num),
   ]);
@@ -1112,43 +1676,49 @@ function renderRemote() {
   const mlTop = prevScroll ? prevScroll.scrollTop : 0;
   const mlH = prevScroll ? prevScroll.scrollHeight : 0;
 
+  const prevWa = $(".wa-thread");
+  const waKey = rcCompose.chat || "none";
+  const waPrevKey = prevWa?.dataset.jid || "";
+  const waTop = prevWa ? prevWa.scrollTop : 0;
+  const waAtBottom = prevWa ? prevWa.scrollHeight - prevWa.scrollTop - prevWa.clientHeight < 48 : true;
+
   const queueBtn = q.paused
-    ? `<button data-rc="queue" class="secondary" title="resume media/job queue">▶ resume queue</button>`
-    : `<button data-rc="queue" class="secondary" title="pause media/job queue (soft suspend for the main)">⏸ pause queue</button>`;
+    ? `<button data-rc="queue" title="resume media/job queue">resume queue</button>`
+    : `<button data-rc="queue" title="pause media/job queue (soft suspend for the main)">pause queue</button>`;
   const maintBtn = features.maintenance
-    ? `<button data-rc="maintenance" class="danger" title="maintenance blocks all non-owner commands">🛡 maintenance ON — toggle off</button>`
-    : `<button data-rc="maintenance" class="secondary" title="maintenance blocks all non-owner commands">🛡 toggle maintenance</button>`;
+    ? `<button data-rc="maintenance" class="danger" title="maintenance blocks all non-owner commands">maintenance ON — toggle off</button>`
+    : `<button data-rc="maintenance" title="maintenance blocks all non-owner commands">toggle maintenance</button>`;
   const swBtn = m.systemWatch?.enabled
-    ? `<button data-rc="syswatch" data-v="0" class="secondary" title="host CPU/RAM/disk monitor (every ${m.systemWatch?.intervalMs ?? "?"}ms)">⏸ stop system watch</button>`
-    : `<button data-rc="syswatch" data-v="1" class="secondary" title="host CPU/RAM/disk monitor">▶ start system watch</button>`;
+    ? `<button data-rc="syswatch" data-v="0" title="host CPU/RAM/disk monitor (every ${m.systemWatch?.intervalMs ?? "?"}ms)">stop system watch</button>`
+    : `<button data-rc="syswatch" data-v="1" title="host CPU/RAM/disk monitor">start system watch</button>`;
 
   const creatorPower = creator
-    ? `<button data-rc="reboot" class="danger" title="pm2 restart — brings the bot back with --update-env">♻️ reboot</button>
-      <button data-rc="shutdown" class="danger" title="pm2 stop — requires a manual pm2 start to bring back">⛔ shutdown</button>
-      <button data-rc="gitsys" class="secondary" title="git pull --ff-only + npm install + restart">⬆️ git update</button>
-      <button data-rc="panictest" class="danger" title="trigger the core panic (test) — forces a pm2 stop">💥 panic test</button>`
+    ? `<button data-rc="reboot" class="danger" title="pm2 restart — brings the bot back with --update-env">reboot</button>
+      <button data-rc="shutdown" class="danger" title="pm2 stop — requires a manual pm2 start to bring back">shutdown</button>
+      <button data-rc="gitsys" title="git pull --ff-only + npm install + restart">git update</button>
+      <button data-rc="panictest" class="danger" title="trigger the core panic (test) — forces a pm2 stop">panic test</button>`
     : "";
 
   const relinkBtn = creator
-    ? `<button data-rc="relink" class="danger" title="wipes the MAIN auth state and shows a fresh QR — you must re-link">📵 force re-link</button>`
+    ? `<button data-rc="relink" class="danger" title="wipes the MAIN auth state and shows a fresh QR — you must re-link">force re-link</button>`
     : "";
 
   const roleHtml = creator
     ? `<div class="toggle-row"><span>owners (${roles.owners.length})</span><span class="spacer"></span><span class="mini">${esc(roles.owners.join(", ") || "none")}</span></div>
       <div class="toggle-row"><span>creators (${roles.creators.length})</span><span class="spacer"></span><span class="mini">${esc(roles.creators.join(", ") || "none")}</span></div>
-      <div class="toolbar" style="margin-top:8px">
-        <input id="rcRoleNum" placeholder="4915… number" style="width:150px"/>
+      <div class="toolbar mt-8">
+        <input id="rcRoleNum" class="field--num" placeholder="4915… number"/>
         <select id="rcRoleSel"><option value="owner">owner</option><option value="creator">creator</option></select>
-        <button data-rc="roleadd" class="secondary">add</button>
+        <button data-rc="roleadd">add</button>
         <button data-rc="rolerm" class="danger">remove</button>
       </div>
-      <div class="mini mut" style="margin-top:6px">Runtime role lists — the friend will live in <b>owner</b>, you in <b>creator</b>. These override who the bot trusts in-chat too.</div>`
+      <div class="note mt-6">Runtime role lists — the friend will live in <b>owner</b>, you in <b>creator</b>. These override who the bot trusts in-chat too.</div>`
     : "";
 
   const pairNote = LAST_PAIR
     ? LAST_PAIR.code
-      ? `<div class="mini ok" style="margin-top:6px">🔑 Pairing code for <b>${esc(LAST_PAIR.num)}</b>: <code class="paircode">${esc(LAST_PAIR.code)}</code> — enter it once on that device (lasts the link session).</div>`
-      : `<div class="mini err" style="margin-top:6px">✘ pair failed for ${esc(LAST_PAIR.num)}: ${esc(LAST_PAIR.error)}</div>`
+      ? `<div class="note mt-6">Pairing code for <b>${esc(LAST_PAIR.num)}</b>: <code class="paircode">${esc(LAST_PAIR.code)}</code> — enter it once on that device (lasts the link session).</div>`
+      : `<div class="note err mt-6">Pair failed for ${esc(LAST_PAIR.num)}: ${esc(LAST_PAIR.error)}</div>`
     : "";
 
   const rcRows =
@@ -1157,21 +1727,21 @@ function renderRemote() {
       const pct = thr.lock ? Math.min(100, Math.round((a.score / thr.lock) * 100)) : 0;
       const fillCls = pct >= 100 ? "dang" : pct >= 50 ? "warnv" : "";
       const clearBtn = a.openFlags
-        ? `<button data-rc="rcclear" data-actor="${esc(a.actor)}" class="secondary" title="clear rc flags + lift lock">clear diagnostics</button>`
+        ? `<button data-rc="rcclear" data-actor="${esc(a.actor)}" title="clear rc flags + lift lock">clear diagnostics</button>`
         : "";
       return `<tr><td><code>${esc(a.actor)}</code>${rcLockInfo(a)}</td>
         <td><div class="score-wrap"><div class="score-bar"><div class="score-fill ${fillCls}" style="width:${pct}%"></div></div>${a.score}/${thr.lock ?? "?"}</div></td>
         <td>${a.openFlags ?? 0}</td><td class="row-actions">${clearBtn}</td></tr>`;
     }).join("") ||
-    '<tr><td colspan="4" class="mini">no remote-control activity tracked (rc monitor ' + (rc && rc.enabled !== false ? "on" : "off") + ").</td></tr>";
+    '<tr><td colspan="4"><div class="empty">no remote-control activity tracked (rc monitor ' + (rc && rc.enabled !== false ? "on" : "off") + ").</div></td></tr>";
 
   const userRows =
     (D?.userFlags || []).map((u) =>
       `<tr><td class="num">${esc(u.number)}</td><td>${u.open ?? 0}</td>
         <td><div class="score-wrap"><div class="score-bar"><div class="${(u.score >= u.ban ? "score-fill dang" : "score-fill warnv")}" style="width:${u.ban ? Math.min(100, (u.score / u.ban) * 100) : 0}%"></div></div>${u.score}/${u.ban}</div></td>
-        <td class="row-actions"><button data-rc="userresolve" data-num="${esc(u.number)}" class="secondary">resolve</button></td></tr>`
+        <td class="row-actions"><button data-rc="userresolve" data-num="${esc(u.number)}">resolve</button></td></tr>`
     ).join("") ||
-    '<tr><td colspan="4" class="mini">no flagged users on the main connection.</td></tr>';
+    '<tr><td colspan="4"><div class="empty">no flagged users on the main connection.</div></td></tr>';
 
   const modePills = ["public", "private", "inbox", "group"]
     .map((mm) => `<button data-rc="mode" data-mode="${mm}" class="${m.mode === mm ? "active-mode" : ""}">${mm}</button>`)
@@ -1181,7 +1751,7 @@ function renderRemote() {
     const on = v === true || v === "true";
     if (typeof v === "boolean" || v === "true" || v === "false") {
       return `<div class="toggle-row"><span>${esc(k)}</span><span class="spacer"></span>
-        <button data-rc="pol" data-k="${esc(k)}" data-v="${on ? "0" : "1"}" class="${on ? "primary" : "secondary"}">${on ? "ON" : "OFF"}</button></div>`;
+        <button data-rc="pol" data-k="${esc(k)}" data-v="${on ? "0" : "1"}" class="${on ? "primary" : ""}">${on ? "ON" : "OFF"}</button></div>`;
     }
     return `<div class="toggle-row"><span>${esc(k)}</span><span class="spacer"></span><span class="mini">${esc(String(v))}</span></div>`;
   }).join("");
@@ -1191,8 +1761,9 @@ function renderRemote() {
        <div class="toggle-row"><span>live</span><span class="spacer"></span><span class="mini">rate ${m.panic.Live?.ratePerMin ?? "?"}/min · sends ${m.panic.Live?.totals?.out ?? "?"} · fails ${m.panic.Live?.totals?.fails ?? "?"}</span></div>`
     : "";
 
-  const chatOpts = CHATS.length
-    ? `<option value="">— choose a chat —</option>` + CHATS.map((c) => `<option value="${esc(c.jid)}">${chatLabel(c)}</option>`).join("")
+  const chatRows = waChats();
+  const chatOpts = chatRows.length
+    ? `<option value="">— choose a chat —</option>` + chatRows.map((c) => `<option value="${esc(c.jid)}">${esc(waChatName(c))} · ${esc(c.number)}</option>`).join("")
     : `<option value="">— no chats yet — groups/communities appear after the ↻ sync (or as the bot chats)</option>`;
   const viaOpts = (D?.minis || [])
     .map((mm) => `<option value="${esc(mm.number)}">via mini ${esc(mm.number)}</option>`)
@@ -1206,45 +1777,54 @@ function renderRemote() {
         <div class="toggle-row"><span>queue</span><span class="spacer"></span><span>${q.pending ?? 0} pending${q.active ? " · " + q.active + " active" : ""}${q.paused ? ' <span class="warn-text">paused</span>' : ""}</span></div>
         <div class="toggle-row"><span>uptime</span><span class="spacer"></span><span class="mini">${fmtUp(m.uptimeSec)} · ws ${m.wsReady ?? "?"}</span></div>
         <div class="toggle-row"><span>user</span><span class="spacer"></span><code class="mini">${esc(m.user || "—")}</code></div>
-        <div class="toolbar" style="margin-top:10px">
-          <button data-rc="reconnect" class="danger" title="respawn the main WhatsApp socket in place (keeps DB/BotKV)">🔄 reconnect session</button>
+        <div class="toolbar mt-10">
+          <button data-rc="reconnect" class="danger" title="respawn the main WhatsApp socket in place (keeps DB/BotKV)">reconnect session</button>
           ${relinkBtn}
         </div>
-        <div class="toolbar" style="margin-top:6px">
-          <input id="rcPairNum" placeholder="+49… mini number" style="width:150px"/>
-          <button data-rc="pair" class="primary" title="request a WhatsApp pairing code for a new Onyx Mini">🔑 pair code</button>
+        <div class="toolbar mt-6">
+          <input id="rcPairNum" class="field--num" placeholder="+49… mini number"/>
+          <button data-rc="pair" title="request a WhatsApp pairing code for a new Onyx Mini">pair code</button>
         </div>
         ${pairNote}
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Send a message <span class="mut">(as the bot — your identity)</span></h2>
-        <div class="mini mut" style="margin-bottom:8px">Any kind of chat: DMs, groups, communities + broadcast lists all appear — the full group list is synced from the account (↻ to resync).</div>
-        <div class="composer">
-          <div class="composer-chats">
-            <span class="mut" style="font-size:11px">recent chats — pick one</span>
-            <select id="rcChatSel" size="6">${chatOpts}</select>
-            <div class="toolbar" style="margin-top:4px">
-              <button data-rc="refreshchats" class="secondary" title="reload the recent-chat list">↻</button>
-              <span class="mini mut" id="rcChatCount"></span>
-            </div>
-          </div>
-          <div class="composer-msg">
-            <textarea id="rcMsgBody" rows="5" placeholder="Type your message… it sends AS the bot, from its own WhatsApp account."></textarea>
-            <div class="toolbar">
-              <select id="rcMsgVia"><option value="">via main (your bot)</option>${viaOpts}</select>
+      <div class="panel panel--wide wa-panel"><h2>Messages as the bot <span class="mut">(main account — your identity)</span></h2>
+        <div class="note mb-8">Search the synced chat index, open a thread and send as the bot. DMs, groups, communities and broadcast lists appear here; the conversation window is RAM-only and clears on restart.</div>
+        <div class="wa">
+          <aside class="wa-side">
+            <div class="wa-side-head">
+              <span class="wa-side-title">Chats</span>
               <span class="spacer"></span>
-              <button data-rc="sendchat" class="primary">📤 send as bot</button>
+              <button data-rc="refreshchats" class="mini" title="reload the recent-chat list">↻ sync</button>
             </div>
-            <div id="rcMsgHint" class="mini"></div>
-          </div>
+            <input id="rcChatFilter" class="wa-search" value="${escAttr(rcChatQ)}" placeholder="Search name or number…" autocomplete="off"/>
+            <div id="waChatList" class="wa-chat-list">${waChatListHtml()}</div>
+            <div class="wa-side-foot">
+              <span id="rcChatCount" class="mut text-xs"></span>
+              <select id="rcChatSel" class="sr-only" tabindex="-1" aria-hidden="true">${chatOpts}</select>
+            </div>
+          </aside>
+          <section class="wa-main">
+            <div id="waHead" class="wa-head">${waHeadHtml()}</div>
+            <div id="waThread" class="wa-thread">${waThreadHtml()}</div>
+            <div class="wa-compose">
+              <textarea id="rcMsgBody" rows="2" placeholder="Write a message… Enter sends, Shift+Enter adds a line."></textarea>
+              <div class="wa-compose-bar">
+                <select id="rcMsgVia" title="send through the main account or a linked mini"><option value="">via main (your bot)</option>${viaOpts}</select>
+                <span id="rcMsgHint" class="wa-hint"></span>
+                <span class="spacer"></span>
+                <button data-rc="sendchat" class="primary wa-send">Send</button>
+              </div>
+            </div>
+          </section>
         </div>
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Recent messages <span class="mut">(grouped by chat · temporal · RAM only · never stored — cleared on restart)</span></h2>
+      <div class="panel panel--wide"><h2>Recent messages <span class="mut">(grouped by chat · temporal · RAM only · never stored — cleared on restart)</span></h2>
         <div class="msglog-toolbar">
           <span class="mini mut" id="rcLogCount"></span>
           <span class="spacer"></span>
-          <button data-rc="refreshlogs" class="secondary mini" title="reload the temporal log">↻</button>
+          <button data-rc="refreshlogs" class="mini" title="reload the temporal log">refresh</button>
         </div>
         <div class="msglog">${logRowsHtml()}</div>
       </div>
@@ -1256,41 +1836,42 @@ function renderRemote() {
           ? `<div class="toggle-row"><span>system watch</span><span class="spacer"></span><span class="mini">${m.systemWatch.enabled ? "running" : "stopped"} · cpu>${m.systemWatch.cpuWarn ?? "?"}% warn / ${m.systemWatch.hostCpuWarn ?? "?"}% host</span></div>${swBtn}`
           : ""}
         <div class="toggle-row"><span>host</span><span class="spacer"></span><span class="mini">CPU ${host.hostCpuPct ?? "?"}% · RAM ${host.mem?.usedPct ?? "?"}% · disk ${host.disk?.freeMb ? Math.round(host.disk.freeMb / 1024) + "GB free" : "?"}</span></div>
-        <div class="toolbar" style="margin-top:10px">
-          <button data-rc="backup" class="secondary" title="snapshot the database (+ optional auth) to ./backups/">🗄 backup now</button>
-          ${creatorPower}
+        <div class="toolbar mt-10">
+          <button data-rc="backup" title="snapshot the database (+ optional auth) to ./backups/">backup now</button>
         </div>
-        ${creator ? `<div class="mini mut" style="margin-top:8px">reboot / shutdown / git update / panic test are creator-only and always audited + confirmed.</div>` : ""}
+        ${creator
+          ? `<div class="danger-zone"><span class="zone-label">Creator-only actions</span><div class="toolbar mb-0">${creatorPower}</div><div class="note mt-6">Every action is audited and asks for confirmation.</div></div>`
+          : ""}
       </div>
 
       <div class="panel"><h2>Runtime config</h2>
-        <div class="mode-pills" style="margin-bottom:8px">${modePills}</div>
-        <div class="toggle-row"><span>prefix</span><span class="spacer"></span><input id="rcPrefix" value="${esc(cfg.prefix ?? "!")}" style="width:70px"/><button data-rc="cfgprefix" class="secondary">set</button></div>
-        <div class="toggle-row"><span>botname</span><span class="spacer"></span><input id="rcBotname" value="${esc(cfg.botname ?? "")}" style="flex:1"/><button data-rc="cfgbot" class="secondary">set</button></div>
+        <div class="mode-pills mb-8">${modePills}</div>
+        <div class="toggle-row"><span>prefix</span><span class="spacer"></span><input id="rcPrefix" class="w-70" value="${esc(cfg.prefix ?? "!")}"/><button data-rc="cfgprefix">set</button></div>
+        <div class="toggle-row"><span>botname</span><span class="spacer"></span><input id="rcBotname" class="flex-1" value="${esc(cfg.botname ?? "")}"/><button data-rc="cfgbot">set</button></div>
         <div class="toggle-row"><span>lang</span><span class="spacer"></span>
           <select id="rcLang"><option ${(cfg.lang || "en") === "en" ? "selected" : ""}>en</option><option ${cfg.lang === "de" ? "selected" : ""}>de</option></select>
-          <button data-rc="cfglang" class="secondary">set</button></div>
+          <button data-rc="cfglang">set</button></div>
         <div class="toggle-row"><span>maintenance</span><span class="spacer"></span>${maintBtn}</div>
         <div class="toggle-row"><span>queue</span><span class="spacer"></span>${queueBtn}</div>
-        <div style="margin-top:10px"><p class="mut" style="font-size:12px">Policies</p>${polRows}</div>
+        <div class="mt-10"><p class="mut text-sm">Policies</p>${polRows}</div>
       </div>
 
       <div class="panel"><h2>Identity &amp; roles <span class="mut">(creator)</span></h2>
         ${roleHtml}
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Remote-control watchdog <span class="mut">(rc monitor ${rc && rc.enabled !== false ? "on" : "off"} · warn ${rc?.thresholds?.warn ?? "?"} · lock ${rc?.thresholds?.lock ?? "?"} · retention ${rc?.retentionDays ?? 30} d)</span></h2>
+      <div class="panel panel--wide"><h2>Remote-control watchdog <span class="mut">(rc monitor ${rc && rc.enabled !== false ? "on" : "off"} · warn ${rc?.thresholds?.warn ?? "?"} · lock ${rc?.thresholds?.lock ?? "?"} · retention ${rc?.retentionDays ?? 30} d)</span></h2>
         ${rc?.actors?.length
           ? `<table><tr><th>actor</th><th>score / lock</th><th>flags</th><th></th></tr>${rcRows}</table>`
-          : `<div class="mini">no remote-control activity yet. Operator actions are scored here; warn then lock like a mini being suspended.</div>`}
+          : `<div class="empty">no remote-control activity yet. Operator actions are scored here; warn then lock like a mini being suspended.</div>`}
       </div>
 
-      <div class="panel" style="grid-column:1/-1"><h2>Flagged users on main <span class="mut">(${D?.userFlags?.length ?? 0})</span></h2>
-        <div class="toolbar"><span class="spacer"></span><button data-rc="clearusers" class="danger" title="resolve all open user flags on the main connection">resolve all</button></div>
+      <div class="panel panel--wide"><h2>Flagged users on main <span class="mut">(${D?.userFlags?.length ?? 0})</span></h2>
+        <div class="toolbar"><span class="spacer"></span><button data-rc="clearusers" title="resolve all open user flags on the main connection">resolve all</button></div>
         <table><tr><th>user</th><th>open</th><th>score / ban</th><th></th></tr>${userRows}</table>
       </div>
     </div>
-    <div class="panel" style="margin-top:12px"><div class="mini mut">Every action above is audited. Danger-sensitive controls ask for a confirm (armed server-side, 90 s on the operator tier). Operator actions are scored by the rc monitor; too many risky actions in 5 min → warn, then a 10 min lockout. Watched. 👀</div></div>`;
+    <div class="panel mt-12"><div class="note">Every action above is audited. Danger-sensitive controls ask for a confirm (armed server-side, 90 s on the operator tier). Operator actions are scored by the rc monitor; too many risky actions in 5 min → warn, then a 10 min lockout.</div></div>`;
 
   const pairNum = $("#rcPairNum");
   if (pairNum && LAST_PAIR?.code) pairNum.value = "";
@@ -1301,6 +1882,8 @@ function renderRemote() {
     cs.addEventListener("change", () => {
       rcCompose.chat = cs.value;
       updateRcHint();
+      renderWaThread();
+      renderWaChats();
     });
   }
   const cv = $("#rcMsgVia");
@@ -1310,21 +1893,28 @@ function renderRemote() {
       rcCompose.via = cv.value;
     });
   }
+  const cf = $("#rcChatFilter");
+  if (cf) {
+    cf.addEventListener("input", () => {
+      rcChatQ = cf.value;
+      renderWaChats();
+    });
+  }
   const cb = $("#rcMsgBody");
   if (cb) {
     cb.value = rcCompose.body;
     cb.addEventListener("input", () => {
       rcCompose.body = cb.value;
     });
+    cb.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+        e.preventDefault();
+        sendRcMessage();
+      }
+    });
   }
   updateRcHint();
-  const cc = $("#rcChatCount");
-  if (cc) {
-    const gN = CHATS.filter((c) => c.kind === "group").length;
-    cc.textContent = CHATS.length
-      ? `${CHATS.length} chats${gN ? ` · ${gN} group${gN > 1 ? "s" : ""}/communities` : ""}`
-      : "↻ to refresh";
-  }
+  renderWaChats();
   const lc = $("#rcLogCount");
   if (lc) lc.textContent = RMESS.length
     ? `${RMESS.length} msg${RMESS.length > 1 ? "s" : ""} · ${new Set(RMESS.map(msgKey)).size} chat${new Set(RMESS.map(msgKey)).size > 1 ? "s" : ""} · in-memory only`
@@ -1337,6 +1927,13 @@ function renderRemote() {
       newScroll.scrollTop = mlTop + Math.max(0, newScroll.scrollHeight - mlH);
       $(".msglog").dataset.mlkey = mlKey;
     }
+  }
+
+  const wa = $("#waThread");
+  if (wa) {
+    if (waKey === waPrevKey && !waAtBottom) wa.scrollTop = waTop;
+    else wa.scrollTop = wa.scrollHeight;
+    wa.dataset.jid = waKey;
   }
 }
 
@@ -1397,23 +1994,16 @@ document.addEventListener("click", async (e) => {
     toast(j?.ok ? `🗄 ${esc(j.data?.file || "backup written")}` : `✘ backup failed: ${esc(j?.error || "?")}`, j?.ok ? "" : "err");
     refresh();
   } else if (rc === "sendchat") {
-    const to = rcCompose.chat;
-    const text = (rcCompose.body || "").trim();
-    if (!to) { alert("pick a chat from the scroll list first"); return; }
-    if (!text) { alert("type a message"); return; }
-    const isGroup = to.endsWith("@g.us");
-    if (isGroup && !window.confirm("Send to this GROUP as the bot? Every member will see it.")) return;
-    const j = await doAction("send.chat", { to, text, via: rcCompose.via || "" });
-    if (j?.ok) {
-      toast(`📤 sent as bot → ${esc(to.split("@")[0])}${rcCompose.via ? " via " + esc(rcCompose.via) : ""}`, "");
-      rcCompose.body = "";
-      const cb = $("#rcMsgBody");
-      if (cb) cb.value = "";
-      ensureChats(true);
-    } else if (j) {
-      toast(`✘ ${esc(j.error || "send failed")}`, "err");
-    }
-    refresh();
+    await sendRcMessage();
+  } else if (rc === "pickchat") {
+    const jid = b.getAttribute("data-jid") || "";
+    if (!jid) return;
+    rcCompose.chat = jid;
+    updateRcHint();
+    renderWaThread();
+    renderWaChats();
+    const cs = $("#rcChatSel");
+    if (cs) cs.value = jid;
   } else if (rc === "refreshchats") {
     ensureChats(true);
   } else if (rc === "refreshlogs") {
@@ -1469,23 +2059,23 @@ function renderSettings() {
     .map(([k, v]) => {
       const on = !!v;
       return `<div class="toggle-row"><span>${esc(k)}</span><span class="spacer"></span>
-        <span class="onselect"><button data-act="fset" data-name="${esc(k)}" data-value="${on ? "0" : "1"}" class="${on ? "primary" : "secondary"}">${on ? "ON" : "OFF"}</button></span></div>`;
+        <span class="onselect"><button data-act="fset" data-name="${esc(k)}" data-value="${on ? "0" : "1"}" class="${on ? "primary" : ""}">${on ? "ON" : "OFF"}</button></span></div>`;
     })
     .join("");
   const bansRows = bans.length
     ? bans.map((b) => `<div class="toggle-row"><span>${esc(b)}</span><span class="spacer"></span><button class="danger" data-act="banrm" data-num="${esc(b)}">unban</button></div>`).join("")
-    : '<div class="mini">no banned numbers.</div>';
+    : '<div class="empty">no banned numbers.</div>';
 
   $("#stBody").innerHTML =
     `<div class="settings-grid">
       <div class="panel"><h2>Bot mode</h2>
-        <p class="mut" style="font-size:12px">public: everyone · private: owner/sudo only · inbox: groups blocked · group: DM blocked</p>
+        <p class="mut text-sm">public: everyone · private: owner/sudo only · inbox: groups blocked · group: DM blocked</p>
         <div class="mode-pills">${pills}</div>
       </div>
       <div class="panel"><h2>Feature flags</h2>${flagsHtml}</div>
       <div class="panel"><h2>Global bans</h2>
-        <textarea id="banNum" rows="5" placeholder="one number per line — or space / comma separated&#10;e.g.&#10;+49 155 …&#10;49155…" style="width:100%;box-sizing:border-box"></textarea>
-        <div class="toolbar" style="margin:8px 0 8px 0">
+        <textarea id="banNum" class="ban-input" rows="5" placeholder="one number per line — or space / comma separated&#10;e.g.&#10;+49 155 …&#10;49155…"></textarea>
+        <div class="toolbar my-8">
           <button class="danger" data-act="banadd">ban all</button>
           <span id="banHint" class="mini"></span>
         </div><div class="bans-list" id="bansList">${bansRows}</div>
@@ -1502,6 +2092,10 @@ function renderActive() {
   else if (active === "flags") renderFlags();
   else if (active === "settings") renderSettings();
   else if (active === "logs") renderLogs();
+  else if (active === "health") renderHealth();
+  else if (active === "storage") renderStorage();
+  else if (active === "consent") renderConsent();
+  else if (active === "inbox") renderInbox();
 }
 
 async function refresh() {
@@ -1509,13 +2103,13 @@ async function refresh() {
   refreshing = true;
   try {
     const j = await apiGet("/api/dashboard");
-    if (!j) { $("#hApi").textContent = "AUTH"; return; }
+    if (!j) { setApi("AUTH", "mid"); return; }
     D = j;
-    $("#hApi").textContent = "ok";
+    setApi("ok", "on");
     renderHeader();
     if (!uiBusy()) renderActive();
   } catch (e) {
-    $("#hApi").textContent = "ERR";
+    setApi("ERR", "off");
   } finally {
     refreshing = false;
   }
@@ -1634,16 +2228,46 @@ document.addEventListener("click", (e) => {
   renderRemote();
 });
 
+const navToggle = document.querySelector("#navToggle");
+const navBackdrop = document.querySelector("#navBackdrop");
+
+function setNavOpen(open) {
+  document.body.classList.toggle("nav-open", open);
+  if (navToggle) navToggle.setAttribute("aria-expanded", String(open));
+  if (navBackdrop) navBackdrop.hidden = !open;
+}
+
+navToggle?.addEventListener("click", () => {
+  setNavOpen(!document.body.classList.contains("nav-open"));
+});
+const phoneLayout = window.matchMedia?.("(max-width: 600px)");
+phoneLayout?.addEventListener?.("change", (event) => {
+  if (!event.matches) setNavOpen(false);
+});
+navBackdrop?.addEventListener("click", () => setNavOpen(false));
+
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeMlPreview();
+  if (e.key === "Escape") {
+    const preview = $("#mlPreview");
+    if (preview && !preview.hidden) closeMlPreview();
+    else setNavOpen(false);
+  }
 });
 
 document.querySelector("#nav").addEventListener("click", (e) => {
   const btn = e.target.closest(".nav");
   if (!btn) return;
+  setNavOpen(false);
+  if (!D) return;
   active = btn.getAttribute("data-nav");
-  document.querySelectorAll(".nav").forEach((n) => n.classList.toggle("active", n === btn));
+  document.querySelectorAll(".nav").forEach((n) => {
+    const isActive = n === btn;
+    n.classList.toggle("active", isActive);
+    if (isActive) n.setAttribute("aria-current", "page");
+    else n.removeAttribute("aria-current");
+  });
   document.querySelectorAll(".sec").forEach((s) => s.classList.toggle("active", s.id === "sec-" + active));
+  setSectionTitle();
   if (active === "audit") renderAudit();
   else if (active === "logs") renderLogs();
   else if (active === "terminal") setTimeout(() => $("#tmIn").focus(), 60);
@@ -1651,6 +2275,11 @@ document.querySelector("#nav").addEventListener("click", (e) => {
 });
 
 $("#btnRefresh").addEventListener("click", refresh);
+
+$("#btnHealthRefresh").addEventListener("click", refresh);
+$("#btnStorageRefresh").addEventListener("click", () => renderStorage(true));
+$("#btnConsentRefresh").addEventListener("click", () => renderConsent(true));
+$("#btnInboxRefresh").addEventListener("click", () => renderInbox(true));
 
 $("#btnTok").addEventListener("click", () => {
   TOK = ($("#tokIn").value || "").trim();
@@ -1671,6 +2300,7 @@ $("#btnSend").addEventListener("click", async () => {
   if (det) det.innerHTML = `<div class="mini ${j.ok ? "ok" : "err"}">${esc(j.ok ? "sent via " + (via || "main") + " → " + num : j.error)}</div>`;
 });
 
+$("#lgLevel").addEventListener("change", (e) => { logLevel = e.target.value; renderLogs(); });
 $("#lgFilter").addEventListener("input", (e) => { logFilter = e.target.value.toLowerCase().trim(); renderLogs(); });
 $("#btnPause").addEventListener("click", () => {
   logsPaused = !logsPaused;
@@ -1723,8 +2353,10 @@ tmIn.addEventListener("keydown", (e) => {
 });
 $("#tmDanger").addEventListener("click", () => {
   dangerArmed = !dangerArmed;
-  $("#tmDanger").textContent = dangerArmed ? "⚠ danger armed" : "arm danger";
-  $("#tmDanger").classList.toggle("armed", dangerArmed);
+  const el = $("#tmDanger");
+  el.textContent = dangerArmed ? "danger armed" : "arm danger";
+  el.classList.toggle("armed", dangerArmed);
+  el.setAttribute("aria-pressed", String(dangerArmed));
 });
 
 let booted = false;

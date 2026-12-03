@@ -3,27 +3,59 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<meta name="theme-color" content="#0a0a0f"/>
-<title>ONYX — Operations Console</title>
+<meta name="theme-color" content="#0b0f14"/>
+<title>YumBot Dashboard</title>
 <link rel="icon" href="/favicon.svg"/>
 <link rel="stylesheet" href="/styles.css"/>
 </head>
 <body>
+<a class="skip-link" href="#content">Skip to content</a>
+
+<svg class="icon-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3 21 8l-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5 21V4"/><path d="M5 4h12l-2 4 2 4H5"/></symbol>
+  <symbol id="i-logs" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><path d="M9 4h6v3H9z"/><path d="M7 5H5v16h14V5h-2"/><path d="M9 12h6M9 16h4"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l2-6 4 12 2-6h6"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="6" rx="7" ry="3"/><path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6"/><path d="M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 20 6v5c0 5-3.4 8.4-8 10-4.6-1.6-8-5-8-10V6l8-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 5h16v10h-4l-2 3h-4l-2-3H4z"/><path d="M4 11h4l1 2h6l1-2h4"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M18.4 5.6 17 7M7 17l-1.4 1.4"/></symbol>
+</svg>
+
 <div class="app">
+  <div id="navBackdrop" class="nav-backdrop" hidden></div>
 
   <aside class="sidebar">
-    <div class="brand">ONYX<span class="mut">UTILITY CORE</span></div>
-    <nav id="nav">
-      <button class="nav active" data-nav="overview">Overview</button>
-      <button class="nav" data-nav="minis">Minis</button>
-      <button class="nav" data-nav="remote">Remote</button>
-      <button class="nav" data-nav="flags">Flags</button>
-      <button class="nav" data-nav="logs">Logs</button>
-      <button class="nav" data-nav="audit">Audit</button>
-      <button class="nav" data-nav="terminal">Terminal</button>
-      <button class="nav" data-nav="settings">Settings</button>
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-text">
+        <span class="brand-name">YUM<span class="mut">BOT</span></span>
+        <span class="brand-sub">Onyx operations console</span>
+      </span>
+    </div>
+    <nav id="nav" aria-label="Dashboard sections">
+      <span class="nav-label" aria-hidden="true">Monitor</span>
+      <button class="nav active" data-nav="overview" aria-controls="sec-overview" aria-current="page"><svg class="nav-ico" aria-hidden="true"><use href="#i-grid"/></svg><span>Overview</span></button>
+      <button class="nav" data-nav="minis" aria-controls="sec-minis"><svg class="nav-ico" aria-hidden="true"><use href="#i-layers"/></svg><span>Minis</span><span class="nav-count" id="navMinisCount" hidden></span></button>
+      <button class="nav" data-nav="remote" aria-controls="sec-remote"><svg class="nav-ico" aria-hidden="true"><use href="#i-sliders"/></svg><span>Remote</span></button>
+      <button class="nav" data-nav="flags" aria-controls="sec-flags"><svg class="nav-ico" aria-hidden="true"><use href="#i-flag"/></svg><span>Flags</span><span class="nav-count" id="navFlagsCount" hidden></span></button>
+      <span class="nav-label" aria-hidden="true">Inspect</span>
+      <button class="nav" data-nav="logs" aria-controls="sec-logs"><svg class="nav-ico" aria-hidden="true"><use href="#i-logs"/></svg><span>Logs</span></button>
+      <button class="nav" data-nav="audit" aria-controls="sec-audit"><svg class="nav-ico" aria-hidden="true"><use href="#i-clip"/></svg><span>Audit</span></button>
+      <button class="nav" data-nav="health" aria-controls="sec-health"><svg class="nav-ico" aria-hidden="true"><use href="#i-pulse"/></svg><span>Health</span></button>
+      <button class="nav" data-nav="storage" aria-controls="sec-storage"><svg class="nav-ico" aria-hidden="true"><use href="#i-db"/></svg><span>Storage</span></button>
+      <button class="nav" data-nav="consent" aria-controls="sec-consent"><svg class="nav-ico" aria-hidden="true"><use href="#i-shield"/></svg><span>Consent</span></button>
+      <button class="nav" data-nav="inbox" aria-controls="sec-inbox"><svg class="nav-ico" aria-hidden="true"><use href="#i-inbox"/></svg><span>Inbox</span></button>
+      <span class="nav-label" aria-hidden="true">Control</span>
+      <button class="nav" data-nav="terminal" aria-controls="sec-terminal"><svg class="nav-ico" aria-hidden="true"><use href="#i-term"/></svg><span>Terminal</span></button>
+      <button class="nav" data-nav="settings" aria-controls="sec-settings"><svg class="nav-ico" aria-hidden="true"><use href="#i-gear"/></svg><span>Settings</span></button>
     </nav>
     <div class="side-foot">
+      <div class="side-state"><span id="sideDot" class="dot mid"></span><span id="sideState">connecting</span></div>
       <div id="sStamp" class="mut"></div>
       <div id="sCpu" class="mut"></div>
     </div>
@@ -31,98 +63,204 @@
 
   <div class="main">
     <header class="topbar">
-      <span class="chip" title="main WhatsApp connection"><span id="hMain" class="dot off"></span><b id="hMainTxt">—</b></span>
-      <span class="chip">mode <b id="hMode">?</b></span>
-      <span class="chip">up <b id="hUp">?</b></span>
-      <span class="chip">PID <b id="hPid">?</b></span>
-      <span class="chip">RSS <b id="hRss">?</b></span>
-      <span class="chip">heap <b id="hHeap">?</b></span>
-      <span class="chip">queue <b id="hQueue">?</b></span>
-      <span class="chip">flags <b id="hFlags">?</b></span>
-      <span class="chip" title="core panic monitor"><span id="hPanic" class="dot on"></span>panic</span>
-      <span class="chip" id="hRole" title="dashboard token tier">creator</span>
+      <button id="navToggle" class="nav-toggle" aria-label="Toggle navigation" aria-controls="nav" aria-expanded="false">☰</button>
+      <span class="tb-section" id="tbSection">Overview</span>
+      <div class="tb-group">
+        <span class="chip chip--main" id="hMainChip" title="main whatsapp connection"><span id="hMain" class="dot off"></span><b id="hMainTxt">—</b></span>
+        <span class="chip">mode <b id="hMode">?</b></span>
+      </div>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <div class="tb-group">
+        <span class="chip">up <b id="hUp">?</b></span>
+        <span class="chip hide-sm">PID <b id="hPid">?</b></span>
+        <span class="chip hide-sm">RSS <b id="hRss">?</b></span>
+        <span class="chip hide-sm">heap <b id="hHeap">?</b></span>
+        <span class="chip hide-sm">queue <b id="hQueue">?</b></span>
+        <span class="chip hide-sm">flags <b id="hFlags">?</b></span>
+      </div>
+      <span class="tb-sep" aria-hidden="true"></span>
+      <div class="tb-group">
+        <span class="chip hide-sm" title="core panic monitor"><span id="hPanic" class="dot on"></span>panic</span>
+        <span class="chip" id="hRole" title="dashboard token tier">creator</span>
+      </div>
       <span class="spacer"></span>
-      <span class="chip inst" id="hInst" hidden data-act="instLocal" title="click to return to the local dashboard">viewing —</span>
-      <span class="chip" id="hApi">—</span>
-      <button id="btnRefresh" title="refresh now">↻</button>
+      <button type="button" class="chip inst" id="hInst" hidden data-act="instLocal" title="click to return to the local dashboard">viewing —</button>
+      <span class="chip api" id="hApi" role="status" aria-live="polite" title="dashboard api state"><span id="hApiDot" class="dot mid"></span><b id="hApiTxt">—</b></span>
+      <button id="btnRefresh" title="refresh now" aria-label="Refresh dashboard">↻</button>
     </header>
 
     <div id="tokBox" class="tokbox" hidden>
       <b>Missing auth token.</b> Paste <code>ADMIN_HTTP_TOKEN</code> and connect:
-      <input id="tokIn" type="password" placeholder="token" autocomplete="off"/>
+      <input id="tokIn" type="password" placeholder="token" autocomplete="off" aria-label="admin token"/>
       <button id="btnTok" class="primary">Connect</button>
     </div>
 
     <main id="content">
 
       <section id="sec-overview" class="sec active">
+        <header class="section-head">
+          <div><h1>Overview</h1><p>Live connection, fleet, messages and system health.</p></div>
+          <span class="section-kicker">ONYX UTILITY CORE</span>
+        </header>
         <div id="ovBody"></div>
       </section>
 
       <section id="sec-minis" class="sec">
-        <div class="toolbar">
-          <input id="tNum" placeholder="+49… target number"/>
-          <input id="tText" placeholder="test msg text"/>
+        <header class="section-head">
+          <div><h1>Onyx Minis</h1><p>Linked accounts, invites and watchdog status.</p></div>
+          <span class="section-kicker">Linked clients</span>
+        </header>
+        <div id="miStats" class="stat-strip mb-12" aria-live="polite"></div>
+        <div class="toolbar toolbar--card">
+          <input id="tNum" class="w-170" placeholder="+49… target number" aria-label="target number"/>
+          <input id="tText" class="field--grow" placeholder="test msg text" aria-label="test message"/>
           <button id="btnSend" class="primary">Send test msg</button>
           <span class="spacer"></span>
           <span class="mut">via</span>
-          <select id="tVia"><option value="">main</option></select>
+          <select id="tVia" aria-label="send via"><option value="">main</option></select>
         </div>
         <div id="miBody"></div>
       </section>
 
       <section id="sec-remote" class="sec">
+        <header class="section-head">
+          <div><h1>Remote control</h1><p>Runtime configuration, safe diagnosis and gated lifecycle actions.</p></div>
+          <span class="section-kicker">Main account</span>
+        </header>
         <div id="rcBody"></div>
       </section>
 
       <section id="sec-flags" class="sec">
-        <div class="toolbar">
-          <span class="chip">open <b id="flOpen">0</b></span>
-          <span class="chip">today <b id="flToday">0</b></span>
-          <span class="chip">week <b id="flWeek">0</b></span>
-          <span class="spacer"></span>
-          <select id="flRule"><option value="">all rules</option></select>
-          <select id="flSeverity"><option value="">all severities</option>
+        <header class="section-head">
+          <div><h1>Flags</h1><p>Risk signals from the mini fleet and the main connection.</p></div>
+          <span class="section-kicker">Moderation feed</span>
+        </header>
+        <div class="stat-strip mb-12">
+          <div class="stat"><span class="stat-k">open</span><b id="flOpen">0</b><span class="stat-sub">needs review</span></div>
+          <div class="stat"><span class="stat-k">today</span><b id="flToday">0</b><span class="stat-sub">last 24 h</span></div>
+          <div class="stat"><span class="stat-k">week</span><b id="flWeek">0</b><span class="stat-sub">last 7 d</span></div>
+        </div>
+        <div class="toolbar toolbar--card">
+          <select id="flRule" aria-label="filter by rule"><option value="">all rules</option></select>
+          <select id="flSeverity" aria-label="filter by severity"><option value="">all severities</option>
             <option>info</option><option>mild</option><option>severe</option><option>critical</option>
           </select>
-          <select id="flResolved"><option value="">all states</option><option value="0">open</option><option value="1">resolved</option></select>
+          <select id="flResolved" aria-label="filter by state"><option value="">all states</option><option value="0">open</option><option value="1">resolved</option></select>
+          <span class="spacer"></span>
           <button id="btnResolveAll" class="danger" title="resolve all OPEN flags for all minis">resolve all</button>
         </div>
         <div id="flBody"></div>
       </section>
 
       <section id="sec-logs" class="sec">
-        <div class="toolbar">
-          <input id="lgFilter" placeholder="filter…"/>
+        <header class="section-head">
+          <div><h1>Logs</h1><p>Live tail of the process log. Nothing here is persisted by the dashboard.</p></div>
+          <span class="section-kicker">Stream</span>
+        </header>
+        <div class="toolbar toolbar--card">
+          <select id="lgLevel" aria-label="log level"><option value="">all levels</option></select>
+          <input id="lgFilter" class="w-180" placeholder="filter…" aria-label="filter logs"/>
           <button id="btnPause">❚❚ pause</button>
           <button id="btnClear">clear</button>
-          <span id="lgLive" class="live" hidden>● live</span>
-          <span class="mut" id="lgStat"></span>
         </div>
-        <div id="lgBody"><div class="log scroller" id="ltLogs"></div></div>
+        <div class="panel panel--flush log-panel">
+          <div class="log-head">
+            <span class="log-title">console stream</span>
+            <span id="lgLive" class="live" hidden>● live</span>
+            <span class="spacer"></span>
+            <span class="mut" id="lgStat" aria-live="polite"></span>
+          </div>
+          <div id="lgBody"><div class="log scroller" id="ltLogs"></div></div>
+        </div>
       </section>
 
       <section id="sec-audit" class="sec">
-        <div class="toolbar">
-          <input id="auFilter" placeholder="action filter…"/>
+        <header class="section-head">
+          <div><h1>Audit</h1><p>Recorded operator and remote-control actions.</p></div>
+          <span class="section-kicker">Append-only log</span>
+        </header>
+        <div class="toolbar toolbar--card">
+          <input id="auFilter" class="w-200" placeholder="action filter…" aria-label="audit action filter"/>
           <button id="btnAudit" class="primary">refresh</button>
-          <span class="mut" id="auStat"></span>
+          <span class="mut" id="auStat" aria-live="polite"></span>
         </div>
         <div id="auBody"></div>
       </section>
 
+      <section id="sec-health" class="sec">
+        <header class="section-head">
+          <div><h1>Response &amp; AI health</h1><p>Typing, cooldown and AI request counters — numbers only, no message text.</p></div>
+          <span class="section-kicker">Runtime</span>
+        </header>
+        <div class="toolbar toolbar--card">
+          <button class="mini" id="btnHealthRefresh">refresh</button>
+          <span id="hlStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="hlBody"></div>
+      </section>
+
+      <section id="sec-storage" class="sec">
+        <header class="section-head">
+          <div><h1>Storage &amp; backups</h1><p>BotKV sync, media cache and backup age on this instance.</p></div>
+          <span class="section-kicker">Disk</span>
+        </header>
+        <div class="toolbar toolbar--card">
+          <button class="mini" id="btnStorageRefresh">refresh</button>
+          <span id="soStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="soBody"></div>
+      </section>
+
+      <section id="sec-consent" class="sec">
+        <header class="section-head">
+          <div><h1>Consent</h1><p>Accepted legal versions and open data requests — counts by default.</p></div>
+          <span class="section-kicker">Privacy</span>
+        </header>
+        <div class="toolbar toolbar--card">
+          <button class="mini" id="btnConsentRefresh">refresh</button>
+          <span id="coStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="coBody"></div>
+      </section>
+
+      <section id="sec-inbox" class="sec">
+        <header class="section-head">
+          <div><h1>Ops inbox</h1><p>Open approvals, tickets, votes and reports. Read-only — act in chat with the matching command.</p></div>
+          <span class="section-kicker">Queue</span>
+        </header>
+        <div class="toolbar toolbar--card">
+          <button class="mini" id="btnInboxRefresh">refresh</button>
+          <span id="inStat" class="mut" aria-live="polite"></span>
+        </div>
+        <div id="inBody"></div>
+      </section>
+
       <section id="sec-terminal" class="sec">
+        <header class="section-head">
+          <div><h1>Terminal</h1><p>Direct console for diagnostic commands. Creator tier only.</p></div>
+          <span class="section-kicker">onyx&gt;</span>
+        </header>
         <div class="term">
+          <div class="term-head">
+            <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <span class="term-title">main console</span>
+            <span class="spacer"></span>
+            <span class="mut2">creator tier</span>
+          </div>
           <div class="term-out" id="tmOut"><div class="log"><span class="prompt">onyx&gt;</span> type <b>help</b> and press Enter — or use the buttons below</div></div>
           <div class="term-in">
             <span class="prompt">onyx&gt;</span>
-            <input id="tmIn" autocomplete="off" spellcheck="false" placeholder="status · minis · logs 20 · help"/>
-            <button id="tmDanger" class="danger" title="panic/reboot/shutdown guard">arm danger</button>
+            <input id="tmIn" autocomplete="off" spellcheck="false" placeholder="status · minis · logs 20 · help" aria-label="terminal command"/>
+            <button id="tmDanger" class="danger" title="panic/reboot/shutdown guard" aria-pressed="false">arm danger</button>
           </div>
         </div>
       </section>
 
       <section id="sec-settings" class="sec">
+        <header class="section-head">
+          <div><h1>Settings</h1><p>Bot mode, feature flags and global bans.</p></div>
+          <span class="section-kicker">Configuration</span>
+        </header>
         <div id="stBody"></div>
       </section>
 
