@@ -142,6 +142,15 @@ const initialize = async () => {
     } catch (err) {
       console.warn("System watch start failed:", err?.message || err);
     }
+
+    try {
+      const { startConnectionRecovery } = await import(
+        "./src/system/connectionRecovery.js"
+      );
+      await startConnectionRecovery();
+    } catch (err) {
+      console.warn("Connection recovery start failed:", err?.message || err);
+    }
   } catch (error) {
     console.error("❌ Initialization error:", error);
     process.exit(1);

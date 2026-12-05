@@ -29,6 +29,7 @@ async function mainBotSnapshot() {
     cooldown: null,
     panic: null,
     health: null,
+    recovery: null,
     systemWatch: null,
     host: null,
   };
@@ -66,6 +67,10 @@ async function mainBotSnapshot() {
   try {
     const { getConnectionHealth } = await import("../socket/connectionHealth.js");
     out.health = getConnectionHealth();
+  } catch {  }
+  try {
+    const { getRecoveryStatus } = await import("../system/connectionRecovery.js");
+    out.recovery = getRecoveryStatus();
   } catch {  }
   try {
     const { getSystemWatchStatus, hostSnapshot } = await import("../system/systemWatch.js");

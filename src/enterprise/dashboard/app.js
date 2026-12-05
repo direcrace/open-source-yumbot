@@ -620,6 +620,7 @@ function renderHealth() {
   const c = m.metrics?.counters || {};
   const pace = m.pacing || {};
   const cd = m.cooldown || {};
+  const rec = m.recovery || {};
   const num = (v) => String(v ?? 0);
   const rows = (pairs) => pairs.map(([label, value]) => statRow(label, value)).join("");
   const body = $("#hlBody");
@@ -647,6 +648,20 @@ function renderHealth() {
       ["chatbot errors", num(c.ai_chatbot_error)],
     ]) +
     `<div class="note mt-6">Counters are in-memory since the last process start. No prompt or message text is stored here.</div>` +
+    `</div>` +
+    `<div class="panel"><h2>Connection recovery</h2>` +
+    rows([
+      ["watchdog", rec.enabled ? "on" : "off"],
+      ["supervisor", rec.supervisor || "none"],
+      ["down trigger", `${num(rec.downAfterSec ?? 180)} s`],
+      ["in-place attempts", `${num(rec.attempts)} / ${num(rec.maxReconnects ?? 3)}`],
+      ["auto restart", rec.restartEnabled ? "on" : "off"],
+      ["restarts in budget", `${num(rec.restarts)} / ${num(rec.maxRestarts ?? 3)}`],
+      ["last action", rec.lastAction || "none"],
+      ["last reason", rec.lastDetail || "-"],
+      ["last action at", rec.lastActionAt ? fmtTime(rec.lastActionAt) : "-"],
+    ]) +
+    `<div class="note mt-6">A logged-out session is never auto-restarted; it needs a re-pair. Restarts are skipped while disk is below the minimum.</div>` +
     `</div>`;
   const stat = $("#hlStat");
   if (stat) stat.textContent = `sampled ${fmtTime(D?.generated_at || Date.now())}`;
