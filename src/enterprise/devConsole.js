@@ -28,6 +28,7 @@ async function mainBotSnapshot() {
     pacing: null,
     cooldown: null,
     panic: null,
+    health: null,
     systemWatch: null,
     host: null,
   };
@@ -61,6 +62,10 @@ async function mainBotSnapshot() {
   try {
     const { getCorePanicStatus } = await import("../system/corePanic.js");
     out.panic = getCorePanicStatus();
+  } catch {  }
+  try {
+    const { getConnectionHealth } = await import("../socket/connectionHealth.js");
+    out.health = getConnectionHealth();
   } catch {  }
   try {
     const { getSystemWatchStatus, hostSnapshot } = await import("../system/systemWatch.js");

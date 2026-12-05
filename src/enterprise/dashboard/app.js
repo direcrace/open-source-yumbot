@@ -154,11 +154,36 @@ function setSectionTitle() {
   el.textContent = label || "Overview";
 }
 
+function connLabel(main) {
+  if (main?.connected) return "connected";
+  const phase = main?.health?.phase;
+  if (phase === "logged_out") return "logged out";
+  if (phase === "pairing") return "pairing";
+  if (phase === "reconnecting") return "reconnecting";
+  if (phase === "connecting") return "connecting";
+  return "disconnected";
+}
+
+function connTitle(main) {
+  const h = main?.health;
+  if (h?.phase === "logged_out") {
+    const code = h.lastStatusCode ? " (code " + h.lastStatusCode + ")" : "";
+    return "WhatsApp session logged out" + code + " - re-pair required (Settings > reconnect session)";
+  }
+  if (h?.phase === "pairing") return "no linked WhatsApp session - pairing required";
+  if (h?.phase === "reconnecting") {
+    const n = h.reconnectAttempts || 0;
+    const code = h.lastStatusCode ? " - code " + h.lastStatusCode : "";
+    return "reconnecting - attempt " + n + code;
+  }
+  return "main whatsapp: " + connLabel(main);
+}
+
 function setSideState(main) {
   const dot = $("#sideDot");
   if (dot) dot.className = "dot " + (main?.connected ? "on" : "off");
   const txt = $("#sideState");
-  if (txt) txt.textContent = main?.connected ? "main online" : "main offline";
+  if (txt) txt.textContent = main?.connected ? "main online" : "main " + connLabel(main);
 }
 
 function renderHeader() {
@@ -190,7 +215,7 @@ function renderHeader() {
   }
   const dot = $("#hMain");
   dot.className = "dot " + (m.connected ? "on" : "off");
-  $("#hMainTxt").textContent = m.connected ? "connected" : "DISCONNECTED";
+  $("#hMainTxt").textContent = m.connected ? "connected" : connLabel(m).toUpperCase();
   $("#hMode").textContent = m.mode;
   $("#hUp").textContent = fmtUp(m.uptimeSec);
   $("#hPid").textContent = m.pid;
@@ -207,7 +232,7 @@ function renderHeader() {
   setNavCount("navFlagsCount", D.flagsTotal);
   setSectionTitle();
   const mainChip = $("#hMainChip");
-  if (mainChip) mainChip.title = "main whatsapp: " + (m.connected ? "connected" : "disconnected") + " · mode " + (m.mode || "?");
+  if (mainChip) mainChip.title = connTitle(m) + " · mode " + (m.mode || "?");
   const hi = $("#hInst");
   if (hi) {
     hi.hidden = !INSTANCE;
@@ -520,7 +545,7 @@ function renderOverview() {
   const clock = $("#ovDigits");
   if (clock) renderClock();
 
-  setAccess("ov-g-main", "live", "OFFLINE", !!m.connected);
+  setAccess("ov-g-main", "live", m.health?.phase === "logged_out" ? "AUTH LOST" : "OFFLINE", !!m.connected);
   setAccess("ov-g-msg", "nominal", "watch", !L.totals?.fails);
   setAccess("ov-g-sys", "ok", "high load", (h.cpuPct ?? 0) < 80 && (h.mem?.usedPct ?? 0) < 90);
   const minis = D.minis || [];
@@ -530,7 +555,7 @@ function renderOverview() {
   setAccess("ov-g-errs", "nominal", "spike", !m.panic?.panicked && (m.metrics?.errors_last_min ?? 0) < 8);
 
   tickHtml("ov-status", "status",
-    `<span class="dot ${m.connected ? "on" : "off"}"></span>${m.connected ? "connected" : "DISCONNECTED"}`);
+    `<span class="dot ${m.connected ? "on" : "off"}"></span>${m.connected ? "connected" : esc(connLabel(m).toUpperCase())}`);
   tickHtml("ov-mode", "mode", `${m.mode || "?"} <span class="mut2">/ ${esc(h.pm2App || "?")}</span>`);
   tickText("ov-uptime", "uptime", fmtUp(m.uptimeSec));
   tickText("ov-pid", "pid", String(m.pid ?? "—"));
@@ -1772,7 +1797,8 @@ function renderRemote() {
   body.innerHTML =
     `<div class="settings-grid">
       <div class="panel"><h2>Connection <span class="mut">(${ROLE} tier)</span></h2>
-        <div class="toggle-row"><span>status</span><span class="spacer"></span><span><span class="dot ${m.connected ? "on" : "off"}"></span> ${m.connected ? "connected" : "DISCONNECTED"}</span></div>
+        <div class="toggle-row"><span>status</span><span class="spacer"></span><span title="${escAttr(connTitle(m))}"><span class="dot ${m.connected ? "on" : "off"}"></span> ${m.connected ? "connected" : esc(connLabel(m).toUpperCase())}</span></div>
+        ${m.health && !m.connected ? `<div class="toggle-row"><span>link health</span><span class="spacer"></span><span class="mini">${esc(connTitle(m))}</span></div>` : ""}
         <div class="toggle-row"><span>mode</span><span class="spacer"></span><b>${esc(m.mode || "?")}</b></div>
         <div class="toggle-row"><span>queue</span><span class="spacer"></span><span>${q.pending ?? 0} pending${q.active ? " · " + q.active + " active" : ""}${q.paused ? ' <span class="warn-text">paused</span>' : ""}</span></div>
         <div class="toggle-row"><span>uptime</span><span class="spacer"></span><span class="mini">${fmtUp(m.uptimeSec)} · ws ${m.wsReady ?? "?"}</span></div>

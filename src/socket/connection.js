@@ -25,6 +25,14 @@ import {
 import { attachMessageFooter } from "../utils/messageFooter.js";
 import { processGroupGuards, processGroupMessageGate } from "../messages/groupGuards.js";
 import { getPrefix } from "../config/constants.js";
+import {
+  noteConnecting,
+  noteOpen,
+  noteClose,
+  notePairingRequired,
+  loadAuthLost,
+  getConnectionHealth,
+} from "./connectionHealth.js";
 
 const logger = pino({ level: process.env.BAILEYS_LOG_LEVEL || "silent" });
 
@@ -81,15 +89,18 @@ function pairingNumber() {
 async function connect() {
   if (isConnecting) return globalConnection;
   isConnecting = true;
+  noteConnecting();
 
   let conn = null;
 
   try {
     const { state, saveCreds } = await useMultiDbAuthState();
+    await loadAuthLost();
     const version = await getVersion();
 
     const hasSession = !!(state.creds?.me || state.creds?.registered);
     const usePairing = !hasSession && !!pairingNumber();
+    if (!hasSession) notePairingRequired();
 
     const socketOptions = {
       logger,
@@ -157,6 +168,7 @@ async function connect() {
       const { connection, lastDisconnect, qr } = update;
 
       if (qr) {
+        notePairingRequired();
         qrcode.generate(qr, { small: true });
         console.log("\n📱 Scan the QR code above to log in.");
         if (usePairing) {
@@ -167,8 +179,15 @@ async function connect() {
       }
 
       if (connection === "open") {
+        const beforeOpen = getConnectionHealth();
+        noteOpen();
         reconnectAttempt = 0;
         console.log("✅ Connected successfully!");
+        if (beforeOpen.reconnectAttempts > 0 || beforeOpen.phase === "logged_out") {
+          console.log(
+            `Recovered main WhatsApp connection after ${beforeOpen.reconnectAttempts} reconnect attempt(s).`
+          );
+        }
         startReminderScheduler(conn);
         startTicketSlaScheduler(conn);
 
@@ -217,7 +236,12 @@ async function connect() {
 
       if (connection === "close") {
         const statusCode = lastDisconnect?.error?.output?.statusCode;
-        const shouldReconnect = statusCode !== DisconnectReason.loggedOut;
+        const loggedOut = statusCode === DisconnectReason.loggedOut;
+        const closeReason =
+          lastDisconnect?.error?.message ||
+          lastDisconnect?.error?.output?.payload?.message ||
+          null;
+        const attempts = noteClose({ statusCode, reason: closeReason, loggedOut });
 
         stopReminderScheduler();
         stopTicketSlaScheduler();
@@ -227,9 +251,20 @@ async function connect() {
           setConnection(null);
         }
 
-        if (shouldReconnect) {
+        if (!loggedOut) {
           const delay = backoffDelay(reconnectAttempt);
           reconnectAttempt += 1;
+          if (attempts === 5 || attempts === 15 || attempts === 30) {
+            import("../utils/logGroup.js")
+              .then(({ systemLog }) =>
+                systemLog(
+                  "warn",
+                  `Main WhatsApp still disconnected after ${attempts} reconnect attempts`,
+                  `code ${statusCode ?? "?"}${closeReason ? ` - ${closeReason}` : ""}`
+                )
+              )
+              .catch(() => {});
+          }
           console.log(
             `❌ Connection closed (code ${statusCode ?? "?"}). Reconnecting in ${Math.round(delay / 1000)}s...`
           );
@@ -242,6 +277,18 @@ async function connect() {
           }, delay);
         } else {
           console.log("🔓 Logged out. Restart the bot to login again.");
+          console.error(
+            "Main WhatsApp session logged out. Re-pair required: Dashboard -> Settings -> reconnect session."
+          );
+          import("../utils/logGroup.js")
+            .then(({ systemLog }) =>
+              systemLog(
+                "error",
+                "Main WhatsApp session logged out. Re-pair required.",
+                `code ${statusCode ?? "?"}${closeReason ? ` - ${closeReason}` : ""}`
+              )
+            )
+            .catch(() => {});
           isConnecting = false;
         }
       }
