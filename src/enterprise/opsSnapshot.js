@@ -3,6 +3,7 @@ import path from "path";
 import os from "os";
 import config from "../../config.js";
 import { inspectBotKv } from "../database/kvMaintenance.js";
+import { getDbIntegrity } from "../database/dbIntegrity.js";
 import { getCommunityMetrics } from "../utils/communityMetrics.js";
 import { legalVersions } from "../utils/consent.js";
 import { listTickets, getTicketSlaMinutes } from "../utils/supportTickets.js";
@@ -71,6 +72,7 @@ async function storageOverview(snapshot) {
     mediaBytes: media.bytes,
     mediaCapBytes: media.totalCap,
     backups: await backupRows(),
+    db: await getDbIntegrity(),
     diskWarnMb: Number.isFinite(warnMb) && warnMb > 0 ? warnMb : null,
     diskPanicMb: Number.isFinite(panicMb) && panicMb > 0 ? panicMb : null,
   };

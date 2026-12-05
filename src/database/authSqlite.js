@@ -83,7 +83,30 @@ function openAuthDb(dbPath, opts = {}) {
     });
   }
 
-  let creds = readData("creds.json");
+  let creds = null;
+  let credsRow = null;
+  try {
+    credsRow = stmtGet.get(sanitizeKey("creds.json"));
+  } catch (err) {
+    try {
+      db.close();
+    } catch {}
+    throw new Error(
+      `[auth-sqlite] cannot read auth state (${dbPath}): ${err?.message || err}`
+    );
+  }
+  if (credsRow?.value) {
+    try {
+      creds = JSON.parse(credsRow.value, BufferJSON.reviver);
+    } catch {
+      try {
+        db.close();
+      } catch {}
+      throw new Error(
+        `[auth-sqlite] ${dbPath} contains an unreadable creds.json; refusing to overwrite it. Restore a backup or run "node clear.js --auth" to re-pair.`
+      );
+    }
+  }
   if (!creds) {
     console.log("No existing credentials found, initializing new auth state...");
     creds = initAuthCreds();

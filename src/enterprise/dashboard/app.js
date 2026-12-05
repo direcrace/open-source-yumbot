@@ -676,6 +676,7 @@ async function renderStorage(force = false) {
     body.innerHTML = '<div class="empty">storage snapshot unavailable.</div>';
     return;
   }
+  const db = s.db || {};
   const rows = (pairs) => pairs.map(([label, value]) => statRow(label, value)).join("");
   const backups = (s.backups || [])
     .map((b) => `<tr><td><code>${esc(b.name)}</code></td><td class="num">${fmtBytes(b.bytes)}</td><td class="num">${fmtAge(b.ts)}</td></tr>`)
@@ -697,6 +698,18 @@ async function renderStorage(force = false) {
       ["total cap", fmtBytes(s.mediaCapBytes)],
     ]) +
     `<div class="note mt-6">Main/media files live under <code>media/main</code>. This view is read-only.</div>` +
+    `</div>` +
+    `<div class="panel"><h2>Database integrity</h2>` +
+    rows([
+      ["quick check", db.integrity || "unknown"],
+      ["auth creds", db.creds || "unknown"],
+      ["database file", db.exists ? fmtBytes(db.sizeBytes) : "not found"],
+      ["WAL / SHM", `${fmtBytes(db.walBytes)} / ${fmtBytes(db.shmBytes)}`],
+      ["backups", String(db.backups?.count ?? 0)],
+      ["db copies", String(db.backups?.dbCopies ?? 0)],
+      ["latest backup", db.backups?.latestAt ? fmtAge(db.backups.latestAt) : "none"],
+    ]) +
+    `<div class="note mt-6">${db.integrity === "ok" ? "Read-only quick check. Auth credentials are present and parseable." : "Attention: integrity is not ok. Do not wipe the database; restore the newest backup or run <code>node clear.js --auth</code> only for a deliberate re-pair."}</div>` +
     `</div>` +
     `<div class="panel"><h2>Recent backups</h2>` +
     (backups

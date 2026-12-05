@@ -52,7 +52,18 @@ export async function createBackup({ includeAuth = false } = {}) {
   if (includeAuth && !config.USE_POSTGRES && config.SQLITE_PATH) {
     try {
       dbCopy = path.join(dir, `database-${stamp}.db`);
-      await fs.copyFile(config.SQLITE_PATH, dbCopy);
+      const { default: Database } = await import("better-sqlite3");
+      const source = new Database(config.SQLITE_PATH, {
+        readonly: true,
+        fileMustExist: true,
+      });
+      try {
+        await source.backup(dbCopy);
+      } finally {
+        try {
+          source.close();
+        } catch {}
+      }
     } catch {
       dbCopy = null;
     }
