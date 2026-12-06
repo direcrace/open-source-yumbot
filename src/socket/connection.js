@@ -9,6 +9,7 @@ import pino from "pino";
 import qrcode from "qrcode-terminal";
 import { useMultiDbAuthState } from "../database/authState.js";
 import { serialize } from "../messages/serialize.js";
+import { shouldProcessUpsert } from "./upsertFilter.js";
 import { messageHandler } from "../messages/handler.js";
 import { tryChatbotReply } from "../messages/handler.js";
 import { setConnection } from "../terminal/handler.js";
@@ -373,12 +374,9 @@ async function connect() {
 
     conn.ev.on("messages.upsert", async (m) => {
       try {
-        if (m.type && m.type !== "notify") return;
-        if (m.requestId) return;
+        if (!shouldProcessUpsert(m)) return;
 
         const msg = m.messages?.[0];
-        if (!msg?.message) return;
-        if (msg.key?.remoteJid === "status@broadcast") return;
 
         const { trackIncomingMessage } = await import("../system/corePanic.js");
         trackIncomingMessage();
